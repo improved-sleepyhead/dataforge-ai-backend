@@ -4,7 +4,7 @@ import { PassportStrategy } from '@nestjs/passport'
 import { ExtractJwt, Strategy } from 'passport-jwt'
 
 import { UserService } from 'src/modules/user/user.service'
-import type { UserRecord } from '../../prisma.service'
+import type { UserRecord } from '../../prisma/prisma.service'
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {

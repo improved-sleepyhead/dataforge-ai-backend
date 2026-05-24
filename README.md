@@ -36,3 +36,21 @@ In local/dev, schema changes are applied with `prisma migrate dev`. In
 stage/prod, migrations must run as a controlled job with `prisma migrate deploy`
 before rolling out the backend image; the application container does not run
 migrations automatically.
+
+Prisma commands:
+
+```bash
+npm run prisma:validate
+npm run prisma:generate
+npm run prisma:migrate:dev      # local developer database only
+npm run prisma:migrate:deploy   # controlled Kubernetes/Jenkins migration job
+```
+
+Feature modules import `PrismaModule` from `src/prisma/prisma.module.ts` and use
+`PrismaService` from `src/prisma/prisma.service.ts`. They must not instantiate
+`PrismaClient` directly.
+
+`prisma:validate` and `prisma:generate` use a local schema-only placeholder URL
+when `DATABASE_URL` is absent, because Prisma CLI requires the variable while it
+parses the datasource. Runtime startup and migration commands still require the
+real environment-specific `DATABASE_URL`.

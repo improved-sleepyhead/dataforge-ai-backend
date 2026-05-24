@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common'
-import { UserService } from './user.service'
+
+import { PrismaModule } from '../../prisma/prisma.module'
 import { UserController } from './user.controller'
-import { PrismaService } from 'src/prisma.service'
+import { UserService } from './user.service'
 
 @Module({
-	imports: [], // Оставьте пустым! Не добавляйте сюда AuthModule
+	imports: [PrismaModule],
 	controllers: [UserController],
-	providers: [UserService, PrismaService],
+	providers: [UserService],
 	exports: [UserService] // Экспортируем сервис, чтобы AuthModule мог его использовать
 })
 export class UserModule {}

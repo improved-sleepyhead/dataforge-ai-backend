@@ -1,7 +1,8 @@
-import { Injectable, OnModuleInit } from '@nestjs/common'
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
+import { PrismaClient } from '@prisma/client'
 
-import type { DefectStatus } from './common/constants/defect-status.constants'
-import type { GlobalRole } from './common/constants/roles.constants'
+import type { DefectStatus } from '../common/constants/defect-status.constants'
+import type { GlobalRole } from '../common/constants/roles.constants'
 
 interface CountArgs {
 	where?: Record<string, unknown>
@@ -35,6 +36,13 @@ interface CreateArgs<TData extends Record<string, unknown>> {
 	data: TData
 }
 
+export type DefectStatusCountRecord = {
+	_count: {
+		id: number
+	}
+	status: DefectStatus
+}
+
 export interface ProjectSummaryRecord {
 	id: string
 	name: string
@@ -53,13 +61,6 @@ export interface UserRecord extends UserWriteData {
 	role: GlobalRole
 }
 
-export interface DefectStatusCountRecord {
-	_count: {
-		id: number
-	}
-	status: DefectStatus
-}
-
 interface UserDelegate {
 	create(args: CreateArgs<UserWriteData>): Promise<UserRecord>
 	delete(args: DeleteArgs): Promise<UserRecord>
@@ -76,38 +77,25 @@ interface ProjectUserDelegate {
 	count(args: CountArgs): Promise<number>
 }
 
-@Injectable()
-export class PrismaService implements OnModuleInit {
-	readonly defect = createUnavailableDelegate<DefectDelegate>('defect')
-	readonly projectUser =
-		createUnavailableDelegate<ProjectUserDelegate>('projectUser')
-	readonly user = createUnavailableDelegate<UserDelegate>('user')
-
-	async onModuleInit() {
-		await this.$connect()
-	}
-
-	$connect(): Promise<void> {
-		return Promise.resolve()
-	}
-
-	$disconnect(): Promise<void> {
-		return Promise.resolve()
-	}
+interface PrismaLifecycle {
+	$connect(): Promise<void>
+	$disconnect(): Promise<void>
 }
 
-function createUnavailableDelegate<TDelegate extends object>(
-	modelName: string
-): TDelegate {
-	return new Proxy(
-		{},
-		{
-			get: () => (): Promise<never> =>
-				Promise.reject(
-					new Error(
-						`Prisma model "${modelName}" is not wired in the TASK-001 foundation skeleton.`
-					)
-				)
-		}
-	) as TDelegate
+@Injectable()
+export class PrismaService
+	extends PrismaClient
+	implements OnModuleInit, OnModuleDestroy
+{
+	declare readonly defect: DefectDelegate
+	declare readonly projectUser: ProjectUserDelegate
+	declare readonly user: UserDelegate
+
+	async onModuleInit(): Promise<void> {
+		await (this as unknown as PrismaLifecycle).$connect()
+	}
+
+	async onModuleDestroy(): Promise<void> {
+		await (this as unknown as PrismaLifecycle).$disconnect()
+	}
 }

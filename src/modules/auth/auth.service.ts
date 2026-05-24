@@ -9,7 +9,7 @@ import { verify } from 'argon2'
 import type { Response } from 'express'
 
 import { UserService } from 'src/modules/user/user.service'
-import type { UserRecord } from '../../prisma.service'
+import type { UserRecord } from '../../prisma/prisma.service'
 import { AuthDto } from './dto/auth.dto'
 import { LoginDto } from './dto/login.dto'
 

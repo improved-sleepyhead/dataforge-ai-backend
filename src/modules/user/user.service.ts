@@ -7,7 +7,7 @@ import {
 	PrismaService,
 	type UserRecord,
 	type UserWriteData
-} from '../../prisma.service'
+} from '../../prisma/prisma.service'
 import { CreateUserDto, UpdateUserDto } from './dto/user.dto'
 import { UserDashboardDto } from './dto/user-profile.dto'
 
