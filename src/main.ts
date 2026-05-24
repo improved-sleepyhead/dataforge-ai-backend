@@ -1,11 +1,16 @@
+import { ConfigService } from '@nestjs/config'
 import { NestFactory } from '@nestjs/core'
-import { AppModule } from './app.module'
 import * as cookieParser from 'cookie-parser'
+
+import { AppModule } from './app.module'
 
 async function bootstrap() {
 	const app = await NestFactory.create(AppModule)
+	const configService = app.get(ConfigService)
+	const apiPrefix = configService.get<string>('app.apiPrefix', 'api')
+	const port = configService.get<number>('app.port', 4200)
 
-	app.setGlobalPrefix('api')
+	app.setGlobalPrefix(apiPrefix)
 	app.use(cookieParser())
 	app.enableCors({
 		origin: ['http://localhost:3000'],
@@ -13,6 +18,6 @@ async function bootstrap() {
 		exposedHeaders: 'set-cookie'
 	})
 
-	await app.listen(4200)
+	await app.listen(port)
 }
 void bootstrap()
