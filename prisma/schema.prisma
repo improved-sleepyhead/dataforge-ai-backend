@@ -11,68 +11,98 @@ enum GlobalRole {
   ADMIN
   ANNOTATOR
   DATA_STEWARD
-  MANAGER
   ML_ENGINEER
   RISK_OFFICER
-  USER
   VIEWER
 }
 
-enum DefectStatus {
-  CANCELED
-  CLOSED
-  IN_PROGRESS
-  OPEN
-}
-
 model User {
-  id              String        @id @default(cuid())
-  email           String        @unique
+  id              String       @id @default(cuid())
+  email           String       @unique
   name            String
   password        String
-  role            GlobalRole    @default(USER)
-  projectsOwned   Project[]     @relation("ProjectOwner")
-  projectUsers    ProjectUser[]
-  assignedDefects Defect[]      @relation("DefectAssignee")
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  role            GlobalRole   @default(VIEWER)
+  memberships     Membership[]
+  projectsCreated Project[]    @relation("ProjectCreatedBy")
+  datasetsCreated Dataset[]    @relation("DatasetCreatedBy")
+  createdAt       DateTime     @default(now()) @db.Timestamptz
+  updatedAt       DateTime     @updatedAt @db.Timestamptz
 
   @@index([createdAt])
+  @@map("users")
+}
+
+model Organization {
+  id          String       @id @default(cuid())
+  slug        String       @unique
+  name        String
+  memberships Membership[]
+  projects    Project[]
+  createdAt   DateTime     @default(now()) @db.Timestamptz
+  updatedAt   DateTime     @updatedAt @db.Timestamptz
+
+  @@index([createdAt])
+  @@map("organizations")
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  organizationId String
+  projectId      String?
+  userId         String
+  role           GlobalRole
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @db.Timestamptz
+
+  @@unique([organizationId, projectId, userId])
+  @@index([organizationId, role])
+  @@index([projectId, role])
+  @@index([userId])
+  @@map("memberships")
 }
 
 model Project {
-  id        String        @id @default(cuid())
-  name      String
-  ownerId   String
-  owner     User          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  members   ProjectUser[]
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  id              String       @id @default(cuid())
+  organizationId  String
+  createdByUserId String
+  slug            String
+  name            String
+  description     String?
+  riskProfile     String?
+  policyVersion   String?
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdByUser   User         @relation("ProjectCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  datasets        Dataset[]
+  memberships     Membership[]
+  createdAt       DateTime     @default(now()) @db.Timestamptz
+  updatedAt       DateTime     @updatedAt @db.Timestamptz
 
-  @@index([ownerId])
+  @@unique([organizationId, slug])
+  @@index([createdByUserId])
+  @@index([organizationId, createdAt])
+  @@map("projects")
 }
 
-model ProjectUser {
-  id        String   @id @default(cuid())
-  projectId String
-  userId    String
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+model Dataset {
+  id              String   @id @default(cuid())
+  projectId       String
+  createdByUserId String
+  slug            String
+  name            String
+  primaryTaskType String?
+  targetLabel     String?
+  modalities      String[] @default([])
+  riskProfile     String?
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdByUser   User     @relation("DatasetCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt       DateTime @default(now()) @db.Timestamptz
+  updatedAt       DateTime @updatedAt @db.Timestamptz
 
-  @@unique([projectId, userId])
-  @@index([userId])
-}
-
-model Defect {
-  id         String       @id @default(cuid())
-  status     DefectStatus @default(OPEN)
-  dueDate    DateTime?
-  assigneeId String?
-  assignee   User?        @relation("DefectAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
-
-  @@index([assigneeId, status])
-  @@index([dueDate])
+  @@unique([projectId, slug])
+  @@index([createdByUserId])
+  @@index([projectId, createdAt])
+  @@map("datasets")
 }

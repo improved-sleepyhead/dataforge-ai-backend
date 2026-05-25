@@ -1,9 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { hash } from 'argon2'
 
-import { DefectStatus } from '../../common/constants/defect-status.constants'
 import {
-	type DefectStatusCountRecord,
 	PrismaService,
 	type UserRecord,
 	type UserWriteData
@@ -19,7 +17,7 @@ export class UserService {
 		const user = await this.prisma.user.findUnique({
 			where: { id },
 			include: {
-				projectsOwned: { select: { id: true, name: true } }
+				projectsCreated: { select: { id: true, name: true } }
 			}
 		})
 
@@ -35,56 +33,20 @@ export class UserService {
 
 	// Получаем статистику одним эффективным запросом
 	async getDashboard(userId: string): Promise<UserDashboardDto> {
-		const now = new Date()
-
-		// 1. Считаем дефекты по статусам (GROUP BY)
-		// Это делает один запрос в БД вместо кучи count
-		const statusCounts = await this.prisma.defect.groupBy({
-			by: ['status'],
-			where: { assigneeId: userId },
-			_count: {
-				id: true
-			}
-		})
-
-		// 2. Считаем просроченные (отдельный запрос, так как условие сложное)
-		const overdueCount = await this.prisma.defect.count({
+		const projectsCount = await this.prisma.membership.count({
 			where: {
-				assigneeId: userId,
-				status: { notIn: [DefectStatus.CLOSED, DefectStatus.CANCELED] }, // Не закрытые
-				dueDate: { lt: now } // Дата прошла
-			}
-		})
-
-		// 3. Считаем проекты
-		const projectsCount = await this.prisma.projectUser.count({
-			where: { userId }
-		})
-
-		// Агрегируем результаты из group by
-		let totalDefects = 0
-		let closedDefects = 0
-		let activeDefects = 0
-
-		statusCounts.forEach((item: DefectStatusCountRecord) => {
-			const count = item._count.id
-			totalDefects += count
-
-			if (
-				item.status === DefectStatus.CLOSED ||
-				item.status === DefectStatus.CANCELED
-			) {
-				closedDefects += count
-			} else {
-				activeDefects += count
+				projectId: {
+					not: null
+				},
+				userId
 			}
 		})
 
 		return {
-			totalDefects,
-			activeDefects,
-			closedDefects,
-			overdueDefects: overdueCount,
+			totalDefects: 0,
+			activeDefects: 0,
+			closedDefects: 0,
+			overdueDefects: 0,
 			projectsCount
 		}
 	}

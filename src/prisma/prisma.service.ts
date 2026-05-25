@@ -1,7 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 
-import type { DefectStatus } from '../common/constants/defect-status.constants'
 import type { GlobalRole } from '../common/constants/roles.constants'
 
 interface CountArgs {
@@ -19,12 +18,6 @@ interface FindUniqueArgs {
 	where: Record<string, string>
 }
 
-interface GroupByArgs {
-	_count?: Record<string, boolean>
-	by: string[]
-	where?: Record<string, unknown>
-}
-
 interface UpdateArgs<TData extends Record<string, unknown>> {
 	data: Partial<TData>
 	where: {
@@ -34,13 +27,6 @@ interface UpdateArgs<TData extends Record<string, unknown>> {
 
 interface CreateArgs<TData extends Record<string, unknown>> {
 	data: TData
-}
-
-export type DefectStatusCountRecord = {
-	_count: {
-		id: number
-	}
-	status: DefectStatus
 }
 
 export interface ProjectSummaryRecord {
@@ -57,7 +43,7 @@ export interface UserWriteData extends Record<string, unknown> {
 
 export interface UserRecord extends UserWriteData {
 	id: string
-	projectsOwned?: ProjectSummaryRecord[]
+	projectsCreated?: ProjectSummaryRecord[]
 	role: GlobalRole
 }
 
@@ -68,12 +54,7 @@ interface UserDelegate {
 	update(args: UpdateArgs<UserWriteData>): Promise<UserRecord>
 }
 
-interface DefectDelegate {
-	count(args: CountArgs): Promise<number>
-	groupBy(args: GroupByArgs): Promise<DefectStatusCountRecord[]>
-}
-
-interface ProjectUserDelegate {
+interface MembershipDelegate {
 	count(args: CountArgs): Promise<number>
 }
 
@@ -87,8 +68,7 @@ export class PrismaService
 	extends PrismaClient
 	implements OnModuleInit, OnModuleDestroy
 {
-	declare readonly defect: DefectDelegate
-	declare readonly projectUser: ProjectUserDelegate
+	declare readonly membership: MembershipDelegate
 	declare readonly user: UserDelegate
 
 	async onModuleInit(): Promise<void> {
