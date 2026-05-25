@@ -1,17 +1,18 @@
 import {
   CanActivate,
   ExecutionContext,
-  Injectable,
-  ForbiddenException
+  ForbiddenException,
+  Injectable
 } from "@nestjs/common"
 import { Reflector } from "@nestjs/core"
+
 import { GlobalRole } from "../constants/roles.constants"
 import { ROLES_KEY } from "../decorators/auth.decorator"
 import type { CurrentUserPayload } from "../types/current-user.type"
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private reflector: Reflector) {}
+  constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
     const requiredRoles = this.reflector.getAllAndOverride<GlobalRole[]>(
@@ -25,18 +26,15 @@ export class RolesGuard implements CanActivate {
 
     const { user } = context
       .switchToHttp()
-      .getRequest<{ user: CurrentUserPayload }>()
+      .getRequest<{ user?: CurrentUserPayload }>()
 
     if (!user) {
       throw new ForbiddenException("User not recognized")
     }
 
-    // Если у пользователя роль ADMIN, пускаем везде (опционально)
     if (user.role === GlobalRole.ADMIN) return true
 
-    const hasRole = requiredRoles.includes(user.role)
-
-    if (!hasRole) {
+    if (!requiredRoles.includes(user.role)) {
       throw new ForbiddenException(
         "У вас нет прав для выполнения этой операции"
       )
