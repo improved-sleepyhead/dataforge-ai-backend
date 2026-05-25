@@ -1,11 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common"
+import { GlobalRole as PrismaGlobalRole } from "@prisma/client"
 import { hash } from "argon2"
 
-import {
-  PrismaService,
-  type UserRecord,
-  type UserWriteData
-} from "../../prisma/prisma.service"
+import { PrismaService, type UserRecord } from "../../prisma/prisma.service"
 import { CreateUserDto, UpdateUserDto } from "./dto/user.dto"
 import type { UserDto } from "./dto/user.dto"
 import type { UserProfileDto } from "./dto/user-profile.dto"
@@ -66,7 +63,16 @@ export class UserService {
   }
 
   async update(id: string, dto: UpdateUserDto): Promise<UserDto> {
-    const data: Partial<UserWriteData> = { ...dto }
+    const data: {
+      email?: string
+      name?: string
+      password?: string
+      role?: PrismaGlobalRole
+    } = {
+      email: dto.email,
+      name: dto.name,
+      role: dto.role as PrismaGlobalRole | undefined
+    }
 
     if (dto.password) {
       data.password = await hash(dto.password)

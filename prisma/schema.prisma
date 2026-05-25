@@ -16,6 +16,27 @@ enum GlobalRole {
   VIEWER
 }
 
+enum DatasetStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum DatasetVersionState {
+  RAW
+  PROFILED
+  CANDIDATE
+  VALIDATING
+  VALIDATION_FAILED
+  REVIEW_REQUIRED
+  APPROVED
+  TRAINING_READY
+  EXPORTED
+  REJECTED
+  SUPERSEDED
+  FAILED
+  ARCHIVED
+}
+
 model User {
   id              String       @id @default(cuid())
   email           String       @unique
@@ -25,6 +46,8 @@ model User {
   memberships     Membership[]
   projectsCreated Project[]    @relation("ProjectCreatedBy")
   datasetsCreated Dataset[]    @relation("DatasetCreatedBy")
+  datasetVersionsCreated DatasetVersion[] @relation("DatasetVersionCreatedBy")
+  auditEvents     AuditEvent[] @relation("AuditActor")
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
 
@@ -38,6 +61,7 @@ model Organization {
   name        String
   memberships Membership[]
   projects    Project[]
+  auditEvents AuditEvent[]
   createdAt   DateTime     @default(now()) @db.Timestamptz
   updatedAt   DateTime     @updatedAt @db.Timestamptz
 
@@ -77,6 +101,7 @@ model Project {
   createdByUser   User         @relation("ProjectCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   datasets        Dataset[]
   memberships     Membership[]
+  auditEvents     AuditEvent[]
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
 
@@ -87,22 +112,78 @@ model Project {
 }
 
 model Dataset {
-  id              String   @id @default(cuid())
+  id              String           @id @default(cuid())
   projectId       String
   createdByUserId String
   slug            String
   name            String
-  primaryTaskType String?
+  description     String?
+  domain          String?
+  primaryTaskType String
   targetLabel     String?
-  modalities      String[] @default([])
+  modalities      String[]         @default([])
   riskProfile     String?
-  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdByUser   User     @relation("DatasetCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  createdAt       DateTime @default(now()) @db.Timestamptz
-  updatedAt       DateTime @updatedAt @db.Timestamptz
+  status          DatasetStatus    @default(ACTIVE)
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdByUser   User             @relation("DatasetCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  versions        DatasetVersion[]
+  createdAt       DateTime         @default(now()) @db.Timestamptz
+  updatedAt       DateTime         @updatedAt @db.Timestamptz
 
   @@unique([projectId, slug])
   @@index([createdByUserId])
   @@index([projectId, createdAt])
+  @@index([projectId, status, createdAt])
   @@map("datasets")
+}
+
+model DatasetVersion {
+  id                    String              @id @default(cuid())
+  datasetId             String
+  parentVersionId       String?
+  versionName           String
+  state                 DatasetVersionState
+  createdByJobId        String?
+  createdByUserId       String
+  sourceActionPlanId    String?
+  policyVersion         String?
+  decisionPolicyVersion String?
+  inputManifestHash     String?
+  outputManifestHash    String?
+  summary               Json?
+  dataset               Dataset             @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  parentVersion         DatasetVersion?     @relation("DatasetVersionParent", fields: [parentVersionId], references: [id], onDelete: Restrict)
+  childVersions         DatasetVersion[]    @relation("DatasetVersionParent")
+  createdByUser         User                @relation("DatasetVersionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt             DateTime            @default(now()) @db.Timestamptz
+  updatedAt             DateTime            @updatedAt @db.Timestamptz
+
+  @@unique([datasetId, versionName])
+  @@index([datasetId, state, createdAt])
+  @@index([createdByUserId])
+  @@index([parentVersionId])
+  @@map("dataset_versions")
+}
+
+
+model AuditEvent {
+  id             String       @id @default(cuid())
+  organizationId String
+  projectId      String?
+  actorUserId    String?
+  eventType      String
+  entityType     String
+  entityId       String
+  summary        String
+  metadata       Json?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  actorUser      User?        @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+
+  @@index([organizationId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([eventType, createdAt])
+  @@map("audit_events")
 }

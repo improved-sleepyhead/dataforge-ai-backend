@@ -4,6 +4,9 @@ import { ConfigModule } from "@nestjs/config"
 import { configuration } from "./config/configuration"
 import { validate } from "./config/validation"
 import { AuthModule } from "./modules/auth/auth.module"
+import { DatasetsModule } from "./modules/datasets/datasets.module"
+import { OrganizationsModule } from "./modules/organizations/organizations.module"
+import { ProjectsModule } from "./modules/projects/projects.module"
 import { UserModule } from "./modules/user/user.module"
 
 @Module({
@@ -14,7 +17,10 @@ import { UserModule } from "./modules/user/user.module"
       validate
     }),
     AuthModule,
-    UserModule
+    UserModule,
+    OrganizationsModule,
+    ProjectsModule,
+    DatasetsModule
   ]
 })
 export class AppModule {}
