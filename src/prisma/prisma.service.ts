@@ -1,32 +1,9 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common"
 import { PrismaClient } from "@prisma/client"
 
-import type { GlobalRole } from "../common/constants/roles.constants"
-
-interface CountArgs {
-  where?: Record<string, unknown>
-}
-
-interface DeleteArgs {
-  where: {
-    id: string
-  }
-}
-
-interface FindUniqueArgs {
-  include?: Record<string, unknown>
-  where: Record<string, string>
-}
-
-interface UpdateArgs<TData extends Record<string, unknown>> {
-  data: Partial<TData>
-  where: {
-    id: string
-  }
-}
-
-interface CreateArgs<TData extends Record<string, unknown>> {
-  data: TData
+export interface TimestampedRecord {
+  createdAt?: Date | string
+  updatedAt?: Date | string
 }
 
 export interface ProjectSummaryRecord {
@@ -34,28 +11,79 @@ export interface ProjectSummaryRecord {
   name: string
 }
 
+export interface OrganizationRecord extends TimestampedRecord {
+  id: string
+  name: string
+  slug: string
+}
+
+export interface OrganizationWriteData extends Record<string, unknown> {
+  name: string
+  slug: string
+}
+
+export interface ProjectRecord extends TimestampedRecord {
+  createdByUserId: string
+  description?: null | string
+  id: string
+  name: string
+  organizationId: string
+  policyVersion?: null | string
+  riskProfile?: null | string
+  slug: string
+}
+
+export interface ProjectWriteData extends Record<string, unknown> {
+  createdByUserId: string
+  description?: null | string
+  name: string
+  organizationId: string
+  policyVersion?: null | string
+  riskProfile?: null | string
+  slug: string
+}
+
+export interface MembershipWriteData extends Record<string, unknown> {
+  organizationId: string
+  projectId?: null | string
+  role: string
+  userId: string
+}
+
+export interface MembershipRecord
+  extends MembershipWriteData,
+    TimestampedRecord {
+  id: string
+}
+
+export interface AuditEventWriteData extends Record<string, unknown> {
+  actorUserId?: null | string
+  entityId: string
+  entityType: string
+  eventType: string
+  metadata?: null | Record<string, unknown>
+  organizationId: string
+  projectId?: null | string
+  summary: string
+}
+
+export interface AuditEventRecord
+  extends AuditEventWriteData,
+    TimestampedRecord {
+  id: string
+}
+
 export interface UserWriteData extends Record<string, unknown> {
   email: string
   name: string
   password: string
-  role?: GlobalRole
+  role?: string
 }
 
 export interface UserRecord extends UserWriteData {
   id: string
   projectsCreated?: ProjectSummaryRecord[]
-  role: GlobalRole
-}
-
-interface UserDelegate {
-  create(args: CreateArgs<UserWriteData>): Promise<UserRecord>
-  delete(args: DeleteArgs): Promise<UserRecord>
-  findUnique(args: FindUniqueArgs): Promise<UserRecord | null>
-  update(args: UpdateArgs<UserWriteData>): Promise<UserRecord>
-}
-
-interface MembershipDelegate {
-  count(args: CountArgs): Promise<number>
+  role: string
 }
 
 interface PrismaLifecycle {
@@ -68,9 +96,6 @@ export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
-  declare readonly membership: MembershipDelegate
-  declare readonly user: UserDelegate
-
   async onModuleInit(): Promise<void> {
     await (this as unknown as PrismaLifecycle).$connect()
   }

@@ -25,6 +25,7 @@ model User {
   memberships     Membership[]
   projectsCreated Project[]    @relation("ProjectCreatedBy")
   datasetsCreated Dataset[]    @relation("DatasetCreatedBy")
+  auditEvents     AuditEvent[] @relation("AuditActor")
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
 
@@ -38,6 +39,7 @@ model Organization {
   name        String
   memberships Membership[]
   projects    Project[]
+  auditEvents AuditEvent[]
   createdAt   DateTime     @default(now()) @db.Timestamptz
   updatedAt   DateTime     @updatedAt @db.Timestamptz
 
@@ -77,6 +79,7 @@ model Project {
   createdByUser   User         @relation("ProjectCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   datasets        Dataset[]
   memberships     Membership[]
+  auditEvents     AuditEvent[]
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
 
@@ -105,4 +108,27 @@ model Dataset {
   @@index([createdByUserId])
   @@index([projectId, createdAt])
   @@map("datasets")
+}
+
+
+model AuditEvent {
+  id             String       @id @default(cuid())
+  organizationId String
+  projectId      String?
+  actorUserId    String?
+  eventType      String
+  entityType     String
+  entityId       String
+  summary        String
+  metadata       Json?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  actorUser      User?        @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+
+  @@index([organizationId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([eventType, createdAt])
+  @@map("audit_events")
 }
