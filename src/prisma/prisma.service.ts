@@ -33,6 +33,65 @@ export interface ProjectRecord extends TimestampedRecord {
   slug: string
 }
 
+export interface DatasetRecord extends TimestampedRecord {
+  createdByUserId: string
+  description?: null | string
+  domain?: null | string
+  id: string
+  modalities: string[]
+  name: string
+  primaryTaskType: string
+  projectId: string
+  riskProfile?: null | string
+  slug: string
+  status: string
+  targetLabel?: null | string
+}
+
+export interface DatasetWriteData extends Record<string, unknown> {
+  createdByUserId: string
+  description?: null | string
+  domain?: null | string
+  modalities: string[]
+  name: string
+  primaryTaskType: string
+  projectId: string
+  riskProfile?: null | string
+  slug: string
+  targetLabel?: null | string
+}
+
+export interface DatasetVersionRecord extends TimestampedRecord {
+  createdByJobId?: null | string
+  createdByUserId: string
+  datasetId: string
+  decisionPolicyVersion?: null | string
+  id: string
+  inputManifestHash?: null | string
+  outputManifestHash?: null | string
+  parentVersionId?: null | string
+  policyVersion?: null | string
+  sourceActionPlanId?: null | string
+  state: string
+  summary?: null | Record<string, unknown>
+  versionName: string
+}
+
+export interface DatasetVersionWriteData extends Record<string, unknown> {
+  createdByJobId?: null | string
+  createdByUserId: string
+  datasetId: string
+  decisionPolicyVersion?: null | string
+  inputManifestHash?: null | string
+  outputManifestHash?: null | string
+  parentVersionId?: null | string
+  policyVersion?: null | string
+  sourceActionPlanId?: null | string
+  state: string
+  summary?: null | Record<string, unknown>
+  versionName: string
+}
+
 export interface ProjectWriteData extends Record<string, unknown> {
   createdByUserId: string
   description?: null | string
