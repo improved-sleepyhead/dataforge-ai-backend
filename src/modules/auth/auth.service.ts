@@ -8,16 +8,20 @@ import { JwtService } from "@nestjs/jwt"
 import { verify } from "argon2"
 import type { Response } from "express"
 
+import {
+  JWT_ACCESS_TOKEN_TTL,
+  JWT_REFRESH_TOKEN_TTL
+} from "src/config/jwt.config"
+import { mapUserToDto } from "src/modules/user/user.mapper"
 import { UserService } from "src/modules/user/user.service"
 import type { UserRecord } from "../../prisma/prisma.service"
-import { mapUserToDto } from "src/modules/user/user.mapper"
 import { AuthDto } from "./dto/auth.dto"
 import { LoginDto } from "./dto/login.dto"
 
 @Injectable()
 export class AuthService {
-  EXPIRE_DAY_REFRESH_TOKEN = 7
-  REFRESH_TOKEN_NAME = "refreshToken"
+  readonly EXPIRE_DAY_REFRESH_TOKEN = 7
+  readonly REFRESH_TOKEN_NAME = "refreshToken"
 
   constructor(
     private jwt: JwtService,
@@ -80,11 +84,11 @@ export class AuthService {
     const data = { id: userId }
 
     const accessToken = this.jwt.sign(data, {
-      expiresIn: "1h"
+      expiresIn: JWT_ACCESS_TOKEN_TTL
     })
 
     const refreshToken = this.jwt.sign(data, {
-      expiresIn: "7d"
+      expiresIn: JWT_REFRESH_TOKEN_TTL
     })
 
     return { accessToken, refreshToken }
