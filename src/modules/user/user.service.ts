@@ -7,13 +7,21 @@ import {
   type UserWriteData
 } from "../../prisma/prisma.service"
 import { CreateUserDto, UpdateUserDto } from "./dto/user.dto"
-import { UserDashboardDto } from "./dto/user-profile.dto"
+import type { UserDto } from "./dto/user.dto"
+import type { UserProfileDto } from "./dto/user-profile.dto"
+import { mapUserToDto, mapUserToProfileDto } from "./user.mapper"
 
 @Injectable()
 export class UserService {
   constructor(private prisma: PrismaService) {}
 
-  async getById(id: string): Promise<UserRecord> {
+  async getById(id: string): Promise<UserDto> {
+    const user = await this.getUserRecordById(id)
+
+    return mapUserToDto(user)
+  }
+
+  async getUserRecordById(id: string): Promise<UserRecord> {
     const user = await this.prisma.user.findUnique({
       where: { id },
       include: {
@@ -31,57 +39,64 @@ export class UserService {
     })
   }
 
-  // Получаем статистику одним эффективным запросом
-  async getDashboard(userId: string): Promise<UserDashboardDto> {
-    const projectsCount = await this.prisma.membership.count({
-      where: {
-        projectId: {
-          not: null
-        },
-        userId
-      }
-    })
+  async getProfile(userId: string): Promise<UserProfileDto> {
+    const [user, projectsCount] = await Promise.all([
+      this.getUserRecordById(userId),
+      this.countProjectMemberships(userId)
+    ])
 
-    return {
-      totalDefects: 0,
-      activeDefects: 0,
-      closedDefects: 0,
-      overdueDefects: 0,
-      projectsCount
-    }
+    return mapUserToProfileDto(user, projectsCount)
   }
 
-  async create(dto: CreateUserDto): Promise<UserRecord> {
+  async getDashboard(userId: string): Promise<UserProfileDto> {
+    return this.getProfile(userId)
+  }
+
+  async create(dto: CreateUserDto): Promise<UserDto> {
     const hashedPassword = await hash(dto.password)
 
-    return this.prisma.user.create({
+    const user = await this.prisma.user.create({
       data: {
         ...dto,
         password: hashedPassword
       }
     })
+
+    return mapUserToDto(user)
   }
 
-  async update(id: string, dto: UpdateUserDto): Promise<UserRecord> {
+  async update(id: string, dto: UpdateUserDto): Promise<UserDto> {
     const data: Partial<UserWriteData> = { ...dto }
 
     if (dto.password) {
       data.password = await hash(dto.password)
     }
 
-    // Проверяем существование
-    await this.getById(id)
+    await this.getUserRecordById(id)
 
-    return this.prisma.user.update({
+    const user = await this.prisma.user.update({
       where: { id },
       data
     })
+
+    return mapUserToDto(user)
   }
 
-  async delete(id: string): Promise<UserRecord> {
-    await this.getById(id) // Проверка
-    return this.prisma.user.delete({
+  async delete(id: string): Promise<void> {
+    await this.getUserRecordById(id)
+    await this.prisma.user.delete({
       where: { id }
+    })
+  }
+
+  private countProjectMemberships(userId: string): Promise<number> {
+    return this.prisma.membership.count({
+      where: {
+        projectId: {
+          not: null
+        },
+        userId
+      }
     })
   }
 }

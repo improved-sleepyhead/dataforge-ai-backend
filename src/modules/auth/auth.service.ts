@@ -10,12 +10,12 @@ import type { Response } from "express"
 
 import { UserService } from "src/modules/user/user.service"
 import type { UserRecord } from "../../prisma/prisma.service"
+import { mapUserToDto } from "src/modules/user/user.mapper"
 import { AuthDto } from "./dto/auth.dto"
 import { LoginDto } from "./dto/login.dto"
 
 @Injectable()
 export class AuthService {
-  // Конфигурация токенов
   EXPIRE_DAY_REFRESH_TOKEN = 7
   REFRESH_TOKEN_NAME = "refreshToken"
 
@@ -24,31 +24,25 @@ export class AuthService {
     private userService: UserService
   ) {}
 
-  // Принимаем LoginDto
   async login(dto: LoginDto) {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { password, ...user } = await this.validateUser(dto)
+    const user = await this.validateUser(dto)
     const tokens = this.issueTokens(user.id)
 
     return {
-      user,
+      user: mapUserToDto(user),
       ...tokens
     }
   }
 
-  // При регистрации используем AuthDto (где есть name)
   async register(dto: AuthDto) {
     const oldUser = await this.userService.getByEmail(dto.email)
     if (oldUser)
       throw new BadRequestException("Пользователь с таким email уже существует")
 
-    // Создаем пользователя. Пароль хешируется внутри userService.create
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { password, ...user } = await this.userService.create({
+    const user = await this.userService.create({
       email: dto.email,
       name: dto.name,
       password: dto.password
-      // role: dto.role // Раскомментируй, если в AuthDto есть поле role
     })
 
     const tokens = this.issueTokens(user.id)
@@ -96,7 +90,6 @@ export class AuthService {
     return { accessToken, refreshToken }
   }
 
-  // Валидация тоже работает с LoginDto
   private async validateUser(dto: LoginDto): Promise<UserRecord> {
     const user = await this.userService.getByEmail(dto.email)
 
@@ -115,7 +108,7 @@ export class AuthService {
 
     res.cookie(this.REFRESH_TOKEN_NAME, refreshToken, {
       httpOnly: true,
-      domain: "localhost", // В продакшене брать из env
+      domain: "localhost",
       expires: expiresIn,
       secure: true,
       sameSite: "none"

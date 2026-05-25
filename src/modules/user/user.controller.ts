@@ -9,9 +9,9 @@ import {
   Patch
 } from "@nestjs/common"
 
-import { Auth } from "src/common/decorators/auth.decorator" // Путь к common
-import { CurrentUser } from "src/common/decorators/user.decorator"
 import { GlobalRole } from "src/common/constants/roles.constants"
+import { Auth } from "src/common/decorators/auth.decorator"
+import { CurrentUser } from "src/common/decorators/user.decorator"
 import type { CurrentUserPayload } from "src/common/types/current-user.type"
 
 import { UpdateUserDto } from "./dto/user.dto"
@@ -21,29 +21,30 @@ import { UserService } from "./user.service"
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
-  // 1. Получить профиль текущего юзера
   @Get("me")
   @Auth()
   async getMe(@CurrentUser("id") id: string) {
     return this.userService.getById(id)
   }
 
-  // 2. Дашборд (статистика для главной страницы)
+  @Get("me/profile")
+  @Auth()
+  async getProfile(@CurrentUser("id") id: string) {
+    return this.userService.getProfile(id)
+  }
+
   @Get("dashboard")
   @Auth()
   async getDashboard(@CurrentUser("id") id: string) {
     return this.userService.getDashboard(id)
   }
 
-  // 3. Админ получает любого юзера
-  // @Auth(GlobalRole.ADMIN)
-  // Раскомментируй строку выше, когда будешь готов включить защиту
   @Get(":id")
+  @Auth(GlobalRole.ADMIN)
   async getById(@Param("id") id: string) {
     return this.userService.getById(id)
   }
 
-  // 4. Обновление профиля
   @Patch(":id")
   @Auth()
   async update(
@@ -51,14 +52,12 @@ export class UserController {
     @Body() dto: UpdateUserDto,
     @CurrentUser() user: CurrentUserPayload
   ) {
-    // Простейшая проверка: менять можно только себя или админу
     if (id !== user.id && user.role !== GlobalRole.ADMIN) {
       throw new ForbiddenException("Forbidden")
     }
     return this.userService.update(id, dto)
   }
 
-  // 5. Удаление (только админ)
   @Delete(":id")
   @Auth(GlobalRole.ADMIN)
   @HttpCode(204)

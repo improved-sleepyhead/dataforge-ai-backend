@@ -7,7 +7,7 @@ export const configuration = (): BackendConfiguration => {
 
   return {
     app: {
-      apiPrefix: "api",
+      apiPrefix: "api/v1",
       nodeEnv: env.NODE_ENV,
       port: env.PORT
     },

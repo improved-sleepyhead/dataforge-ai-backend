@@ -4,7 +4,7 @@ import { PassportStrategy } from "@nestjs/passport"
 import { ExtractJwt, Strategy } from "passport-jwt"
 
 import { UserService } from "src/modules/user/user.service"
-import type { UserRecord } from "../../prisma/prisma.service"
+import type { CurrentUserPayload } from "../../common/types/current-user.type"
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -19,7 +19,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     })
   }
 
-  async validate({ id }: { id: string }): Promise<UserRecord> {
+  async validate({ id }: { id: string }): Promise<CurrentUserPayload> {
     const user = await this.userService.getById(id)
     if (!user) throw new UnauthorizedException("User not found or banned")
     return user

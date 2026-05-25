@@ -1,17 +1,17 @@
 import {
-  IsString,
   IsEmail,
-  MinLength,
   IsEnum,
-  IsOptional
+  IsOptional,
+  IsString,
+  MinLength
 } from "class-validator"
 
 import { GlobalRole } from "../../../common/constants/roles.constants"
 
 export class UserDto {
   id: string
-  name: string
   email: string
+  name: string
   role: GlobalRole
 }
 
