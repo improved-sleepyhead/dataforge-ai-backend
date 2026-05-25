@@ -1,0 +1,108 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum GlobalRole {
+  ADMIN
+  ANNOTATOR
+  DATA_STEWARD
+  ML_ENGINEER
+  RISK_OFFICER
+  VIEWER
+}
+
+model User {
+  id              String       @id @default(cuid())
+  email           String       @unique
+  name            String
+  password        String
+  role            GlobalRole   @default(VIEWER)
+  memberships     Membership[]
+  projectsCreated Project[]    @relation("ProjectCreatedBy")
+  datasetsCreated Dataset[]    @relation("DatasetCreatedBy")
+  createdAt       DateTime     @default(now()) @db.Timestamptz
+  updatedAt       DateTime     @updatedAt @db.Timestamptz
+
+  @@index([createdAt])
+  @@map("users")
+}
+
+model Organization {
+  id          String       @id @default(cuid())
+  slug        String       @unique
+  name        String
+  memberships Membership[]
+  projects    Project[]
+  createdAt   DateTime     @default(now()) @db.Timestamptz
+  updatedAt   DateTime     @updatedAt @db.Timestamptz
+
+  @@index([createdAt])
+  @@map("organizations")
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  organizationId String
+  projectId      String?
+  userId         String
+  role           GlobalRole
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @db.Timestamptz
+
+  @@unique([organizationId, projectId, userId])
+  @@index([organizationId, role])
+  @@index([projectId, role])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Project {
+  id              String       @id @default(cuid())
+  organizationId  String
+  createdByUserId String
+  slug            String
+  name            String
+  description     String?
+  riskProfile     String?
+  policyVersion   String?
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdByUser   User         @relation("ProjectCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  datasets        Dataset[]
+  memberships     Membership[]
+  createdAt       DateTime     @default(now()) @db.Timestamptz
+  updatedAt       DateTime     @updatedAt @db.Timestamptz
+
+  @@unique([organizationId, slug])
+  @@index([createdByUserId])
+  @@index([organizationId, createdAt])
+  @@map("projects")
+}
+
+model Dataset {
+  id              String   @id @default(cuid())
+  projectId       String
+  createdByUserId String
+  slug            String
+  name            String
+  primaryTaskType String?
+  targetLabel     String?
+  modalities      String[] @default([])
+  riskProfile     String?
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdByUser   User     @relation("DatasetCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt       DateTime @default(now()) @db.Timestamptz
+  updatedAt       DateTime @updatedAt @db.Timestamptz
+
+  @@unique([projectId, slug])
+  @@index([createdByUserId])
+  @@index([projectId, createdAt])
+  @@map("datasets")
+}
