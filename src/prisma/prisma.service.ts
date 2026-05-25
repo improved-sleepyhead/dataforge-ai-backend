@@ -1,81 +1,81 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
-import { PrismaClient } from '@prisma/client'
+import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common"
+import { PrismaClient } from "@prisma/client"
 
-import type { GlobalRole } from '../common/constants/roles.constants'
+import type { GlobalRole } from "../common/constants/roles.constants"
 
 interface CountArgs {
-	where?: Record<string, unknown>
+  where?: Record<string, unknown>
 }
 
 interface DeleteArgs {
-	where: {
-		id: string
-	}
+  where: {
+    id: string
+  }
 }
 
 interface FindUniqueArgs {
-	include?: Record<string, unknown>
-	where: Record<string, string>
+  include?: Record<string, unknown>
+  where: Record<string, string>
 }
 
 interface UpdateArgs<TData extends Record<string, unknown>> {
-	data: Partial<TData>
-	where: {
-		id: string
-	}
+  data: Partial<TData>
+  where: {
+    id: string
+  }
 }
 
 interface CreateArgs<TData extends Record<string, unknown>> {
-	data: TData
+  data: TData
 }
 
 export interface ProjectSummaryRecord {
-	id: string
-	name: string
+  id: string
+  name: string
 }
 
 export interface UserWriteData extends Record<string, unknown> {
-	email: string
-	name: string
-	password: string
-	role?: GlobalRole
+  email: string
+  name: string
+  password: string
+  role?: GlobalRole
 }
 
 export interface UserRecord extends UserWriteData {
-	id: string
-	projectsCreated?: ProjectSummaryRecord[]
-	role: GlobalRole
+  id: string
+  projectsCreated?: ProjectSummaryRecord[]
+  role: GlobalRole
 }
 
 interface UserDelegate {
-	create(args: CreateArgs<UserWriteData>): Promise<UserRecord>
-	delete(args: DeleteArgs): Promise<UserRecord>
-	findUnique(args: FindUniqueArgs): Promise<UserRecord | null>
-	update(args: UpdateArgs<UserWriteData>): Promise<UserRecord>
+  create(args: CreateArgs<UserWriteData>): Promise<UserRecord>
+  delete(args: DeleteArgs): Promise<UserRecord>
+  findUnique(args: FindUniqueArgs): Promise<UserRecord | null>
+  update(args: UpdateArgs<UserWriteData>): Promise<UserRecord>
 }
 
 interface MembershipDelegate {
-	count(args: CountArgs): Promise<number>
+  count(args: CountArgs): Promise<number>
 }
 
 interface PrismaLifecycle {
-	$connect(): Promise<void>
-	$disconnect(): Promise<void>
+  $connect(): Promise<void>
+  $disconnect(): Promise<void>
 }
 
 @Injectable()
 export class PrismaService
-	extends PrismaClient
-	implements OnModuleInit, OnModuleDestroy
+  extends PrismaClient
+  implements OnModuleInit, OnModuleDestroy
 {
-	declare readonly membership: MembershipDelegate
-	declare readonly user: UserDelegate
+  declare readonly membership: MembershipDelegate
+  declare readonly user: UserDelegate
 
-	async onModuleInit(): Promise<void> {
-		await (this as unknown as PrismaLifecycle).$connect()
-	}
+  async onModuleInit(): Promise<void> {
+    await (this as unknown as PrismaLifecycle).$connect()
+  }
 
-	async onModuleDestroy(): Promise<void> {
-		await (this as unknown as PrismaLifecycle).$disconnect()
-	}
+  async onModuleDestroy(): Promise<void> {
+    await (this as unknown as PrismaLifecycle).$disconnect()
+  }
 }

@@ -8,7 +8,7 @@
   "scripts": {
     "architecture:check": "node scripts/check-architecture.js",
     "build": "nest build",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format": "node node_modules/prettier/bin/prettier.cjs --write --no-error-on-unmatched-pattern \"src/**/*.ts\" \"test/**/*.ts\" \"*.{js,mjs,json}\" \".prettierrc\"",
     "prisma:generate": "node scripts/prisma-schema-cli.js generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:migrate:dev": "prisma migrate dev",
