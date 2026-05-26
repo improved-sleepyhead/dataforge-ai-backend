@@ -37,6 +37,49 @@ enum DatasetVersionState {
   ARCHIVED
 }
 
+enum ArtifactKind {
+  RAW_ARCHIVE
+  RAW_MANIFEST
+  VALIDATED_MANIFEST
+  TABULAR_PROFILE_REPORT
+  TEXT_OCR_PROFILE_REPORT
+  OBJECT_ANALYTICS_PASSPORTS
+  EVIDENCE_BUNDLE
+  DECISION_REPORT
+  RECOMMENDED_ACTIONS
+  REVIEW_QUEUE
+  DATAFORGE_REPORT
+  ACTION_PLAN
+  PREPARED_DATASET
+  SYNTHETIC_DATASET
+  MODEL_IMPACT_REPORT
+  EXPORT_PACKAGE
+  DATASET_CARD
+  LINEAGE
+  PREDICTION_MANIFEST
+  PREDICTION_VALIDATION_REPORT
+  MODEL_ERROR_ANALYSIS_REPORT
+  AMBIGUOUS_OBJECT_CANDIDATES
+  PROBABLE_LABEL_ERROR_CANDIDATES
+  OTHER
+}
+
+enum ArtifactVisibility {
+  PUBLIC_WITHIN_PROJECT
+  RESTRICTED
+  PRIVACY_RESTRICTED
+  SYSTEM_INTERNAL
+}
+
+enum UploadSessionStatus {
+  CREATED
+  UPLOADING
+  COMPLETED
+  FAILED_CHECKSUM
+  FAILED
+  EXPIRED
+}
+
 model User {
   id              String       @id @default(cuid())
   email           String       @unique
@@ -47,6 +90,7 @@ model User {
   projectsCreated Project[]    @relation("ProjectCreatedBy")
   datasetsCreated Dataset[]    @relation("DatasetCreatedBy")
   datasetVersionsCreated DatasetVersion[] @relation("DatasetVersionCreatedBy")
+  uploadSessionsRequested UploadSession[] @relation("UploadSessionRequestedBy")
   auditEvents     AuditEvent[] @relation("AuditActor")
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
@@ -127,6 +171,7 @@ model Dataset {
   project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdByUser   User             @relation("DatasetCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   versions        DatasetVersion[]
+  uploadSessions  UploadSession[]
   createdAt       DateTime         @default(now()) @db.Timestamptz
   updatedAt       DateTime         @updatedAt @db.Timestamptz
 
@@ -155,6 +200,7 @@ model DatasetVersion {
   parentVersion         DatasetVersion?     @relation("DatasetVersionParent", fields: [parentVersionId], references: [id], onDelete: Restrict)
   childVersions         DatasetVersion[]    @relation("DatasetVersionParent")
   createdByUser         User                @relation("DatasetVersionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  artifacts             Artifact[]
   createdAt             DateTime            @default(now()) @db.Timestamptz
   updatedAt             DateTime            @updatedAt @db.Timestamptz
 
@@ -163,6 +209,64 @@ model DatasetVersion {
   @@index([createdByUserId])
   @@index([parentVersionId])
   @@map("dataset_versions")
+}
+
+
+model Artifact {
+  id                String              @id @default(cuid())
+  organizationId    String
+  projectId         String
+  datasetId         String?
+  datasetVersionId  String?
+  platformJobId     String?
+  kind              ArtifactKind
+  uri               String
+  bucket            String
+  objectKey         String
+  sha256            String?
+  sizeBytes         BigInt?
+  contentType       String?
+  schemaVersion     String?
+  visibility        ArtifactVisibility  @default(PUBLIC_WITHIN_PROJECT)
+  isImmutable       Boolean             @default(true)
+  metadata          Json?
+  datasetVersion    DatasetVersion?     @relation(fields: [datasetVersionId], references: [id], onDelete: SetNull)
+  completingSession UploadSession?      @relation("UploadSessionCompletedArtifact")
+  createdAt         DateTime            @default(now()) @db.Timestamptz
+
+  @@unique([bucket, objectKey])
+  @@index([organizationId, projectId, createdAt])
+  @@index([datasetVersionId, kind])
+  @@index([platformJobId])
+  @@index([visibility])
+  @@map("artifacts")
+}
+
+model UploadSession {
+  id                   String              @id @default(cuid())
+  datasetId            String
+  requestedByUserId    String
+  status               UploadSessionStatus @default(CREATED)
+  targetBucket         String
+  targetObjectKey      String
+  expectedContentType  String?
+  expectedSizeBytes    BigInt?
+  clientSha256         String?
+  completedArtifactId  String?             @unique
+  expiresAt            DateTime            @db.Timestamptz
+  completedAt          DateTime?           @db.Timestamptz
+  failureReason        String?
+  dataset              Dataset             @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  requestedByUser      User                @relation("UploadSessionRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  completedArtifact    Artifact?           @relation("UploadSessionCompletedArtifact", fields: [completedArtifactId], references: [id], onDelete: SetNull)
+  createdAt            DateTime            @default(now()) @db.Timestamptz
+  updatedAt            DateTime            @updatedAt @db.Timestamptz
+
+  @@unique([targetBucket, targetObjectKey])
+  @@index([datasetId, status, createdAt])
+  @@index([requestedByUserId, createdAt])
+  @@index([status, expiresAt])
+  @@map("upload_sessions")
 }
 
 
