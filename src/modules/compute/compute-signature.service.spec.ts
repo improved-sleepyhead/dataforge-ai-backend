@@ -36,6 +36,9 @@ describe("ComputeSignatureService", () => {
     expect(headers[COMPUTE_OUTBOUND_SIGNATURE_HEADERS.timestamp]).toBe(
       "2026-05-27T10:00:00.000Z"
     )
+    expect(headers[COMPUTE_OUTBOUND_SIGNATURE_HEADERS.bodyHash]).toEqual(
+      expect.stringMatching(/^[a-f0-9]{64}$/)
+    )
     expect(headers[COMPUTE_OUTBOUND_SIGNATURE_HEADERS.signature]).toEqual(
       expect.stringMatching(/^[a-f0-9]{64}$/)
     )
@@ -61,18 +64,44 @@ describe("ComputeSignatureService", () => {
     )
   })
 
-  it("matches the inbound ServiceSignatureGuard formula", () => {
+  it("matches the inbound ServiceSignatureGuard formula with body hash and scope", () => {
     const service = new ComputeSignatureService(createConfigService())
     const requestId = "req_test_99"
     const timestamp = "2026-05-27T11:00:00.000Z"
     const method = "POST"
     const path = "/internal/jobs/export-package"
 
-    const headers = service.buildHeaders({ method, path, requestId, timestamp })
+    const body = { organization_id: "org_1", project_id: "project_1" }
+    const headers = service.buildHeaders({
+      body,
+      method,
+      organizationId: "org_1",
+      path,
+      projectId: "project_1",
+      requestId,
+      timestamp
+    })
     const expected = createHmac("sha256", SECRET)
-      .update([SERVICE, timestamp, requestId, method, path].join("\n"))
+      .update(
+        [
+          SERVICE,
+          timestamp,
+          requestId,
+          method,
+          path,
+          headers[COMPUTE_OUTBOUND_SIGNATURE_HEADERS.bodyHash],
+          "org_1",
+          "project_1"
+        ].join("\n")
+      )
       .digest("hex")
 
+    expect(headers[COMPUTE_OUTBOUND_SIGNATURE_HEADERS.organizationId]).toBe(
+      "org_1"
+    )
+    expect(headers[COMPUTE_OUTBOUND_SIGNATURE_HEADERS.projectId]).toBe(
+      "project_1"
+    )
     expect(headers[COMPUTE_OUTBOUND_SIGNATURE_HEADERS.signature]).toBe(expected)
   })
 

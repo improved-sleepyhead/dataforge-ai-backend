@@ -5,9 +5,10 @@ import {
   UnauthorizedException
 } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config"
-import { createHmac, timingSafeEqual } from "node:crypto"
+import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 
 interface ServiceSignedRequest {
+  body?: unknown
   get(headerName: string): string | undefined
   method: string
   originalUrl?: string
@@ -18,6 +19,9 @@ const DEFAULT_ALLOWED_SERVICE = "dataforgeai-ml-service"
 const DEFAULT_FRESHNESS_SECONDS = 300
 
 export const SERVICE_SIGNATURE_HEADERS = {
+  bodyHash: "x-dataforge-body-sha256",
+  organizationId: "x-dataforge-organization-id",
+  projectId: "x-dataforge-project-id",
   requestId: "x-dataforge-request-id",
   service: "x-dataforge-service",
   signature: "x-dataforge-signature",
@@ -44,11 +48,19 @@ export class ServiceSignatureGuard implements CanActivate {
     const requestId = request.get(SERVICE_SIGNATURE_HEADERS.requestId)
     const timestamp = request.get(SERVICE_SIGNATURE_HEADERS.timestamp)
     const signature = request.get(SERVICE_SIGNATURE_HEADERS.signature)
+    const bodyHash = request.get(SERVICE_SIGNATURE_HEADERS.bodyHash)
+    const organizationId = request.get(SERVICE_SIGNATURE_HEADERS.organizationId)
+    const projectId = request.get(SERVICE_SIGNATURE_HEADERS.projectId)
 
-    if (!service || !requestId || !timestamp || !signature) {
+    if (!service || !requestId || !timestamp || !signature || !bodyHash) {
       throw new UnauthorizedException(
         "Missing internal service signature headers"
       )
+    }
+
+    const actualBodyHash = createBodyHash(request.body)
+    if (!safeEqualHex(bodyHash, actualBodyHash)) {
+      throw new UnauthorizedException("Invalid internal service body hash")
     }
 
     const allowedService = this.configService.get<string>(
@@ -64,15 +76,18 @@ export class ServiceSignatureGuard implements CanActivate {
     }
 
     const expectedSignature = createServiceSignature({
+      bodyHash,
       method: request.method,
+      organizationId,
       path: request.originalUrl ?? request.url,
+      projectId,
       requestId,
       secret,
       service,
       timestamp
     })
 
-    if (!safeEqual(signature, expectedSignature)) {
+    if (!safeEqualHex(signature, expectedSignature)) {
       throw new UnauthorizedException("Invalid internal service signature")
     }
 
@@ -94,8 +109,11 @@ export class ServiceSignatureGuard implements CanActivate {
 }
 
 export interface CreateServiceSignatureInput {
+  bodyHash?: string
   method: string
+  organizationId?: string
   path: string
+  projectId?: string
   requestId: string
   secret: string
   service: string
@@ -103,8 +121,11 @@ export interface CreateServiceSignatureInput {
 }
 
 export function createServiceSignature({
+  bodyHash,
   method,
+  organizationId,
   path,
+  projectId,
   requestId,
   secret,
   service,
@@ -112,12 +133,41 @@ export function createServiceSignature({
 }: CreateServiceSignatureInput): string {
   return createHmac("sha256", secret)
     .update(
-      [service, timestamp, requestId, method.toUpperCase(), path].join("\n")
+      [
+        service,
+        timestamp,
+        requestId,
+        method.toUpperCase(),
+        path,
+        bodyHash ?? createBodyHash(undefined),
+        organizationId ?? "",
+        projectId ?? ""
+      ].join("\n")
     )
     .digest("hex")
 }
 
-function safeEqual(actual: string, expected: string): boolean {
+export function createBodyHash(body: unknown): string {
+  return createHash("sha256").update(stableStringify(body)).digest("hex")
+}
+
+function stableStringify(value: unknown): string {
+  if (value === undefined || value === null) return ""
+  if (typeof value !== "object") return JSON.stringify(value)
+  if (Array.isArray(value)) {
+    return `[${value.map(item => stableStringify(item)).join(",")}]`
+  }
+  const record = value as Record<string, unknown>
+  return `{${Object.keys(record)
+    .sort((a, b) => a.localeCompare(b))
+    .map(key => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+    .join(",")}}`
+}
+
+function safeEqualHex(actual: string, expected: string): boolean {
+  if (!/^[a-f0-9]+$/i.test(actual) || !/^[a-f0-9]+$/i.test(expected)) {
+    return false
+  }
   const actualBuffer = Buffer.from(actual, "hex")
   const expectedBuffer = Buffer.from(expected, "hex")
 
