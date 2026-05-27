@@ -11,6 +11,8 @@ import { CreateProjectDto } from "./dto/create-project.dto"
 import { ProjectDto } from "./dto/project.dto"
 import { ProjectListQueryDto } from "./dto/project-list-query.dto"
 import { UpdateProjectDto } from "./dto/update-project.dto"
+import { ProjectWorkspacePermission } from "./policies/permissions.constants"
+import { ProjectWorkspacePermissionService } from "./policies/project-workspace-permission.service"
 import { mapProjectToDto } from "./project.mapper"
 
 const DEFAULT_RISK_PROFILE = "MVP_SAFE"
@@ -19,7 +21,10 @@ const PROJECT_CREATED_EVENT = "PROJECT_CREATED"
 
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projectWorkspacePermissions: ProjectWorkspacePermissionService
+  ) {}
 
   async create(
     dto: CreateProjectDto,
@@ -79,23 +84,30 @@ export class ProjectsService {
   ): Promise<ProjectDto[]> {
     const limit = query.limit ?? 50
     const memberships = await this.prisma.membership.findMany({
-      where: {
-        projectId: { not: null },
-        userId
-      }
+      where: { userId }
     })
     const projectIds = memberships
       .map(membership => membership.projectId)
       .filter((projectId): projectId is string => Boolean(projectId))
+    const organizationIds = memberships
+      .filter(membership => membership.projectId === null)
+      .map(membership => membership.organizationId)
 
-    if (projectIds.length === 0) return []
+    if (projectIds.length === 0 && organizationIds.length === 0) return []
 
     const projects = await this.prisma.project.findMany({
       cursor: query.cursor ? { id: query.cursor } : undefined,
       orderBy: { createdAt: "desc" },
       skip: query.cursor ? 1 : 0,
       take: limit,
-      where: { id: { in: projectIds } }
+      where: {
+        OR: [
+          ...(projectIds.length > 0 ? [{ id: { in: projectIds } }] : []),
+          ...(organizationIds.length > 0
+            ? [{ organizationId: { in: organizationIds } }]
+            : [])
+        ]
+      }
     })
 
     return projects.map(mapProjectToDto)
@@ -110,7 +122,11 @@ export class ProjectsService {
     })
     if (!project) throw new NotFoundException("Project not found")
 
-    await this.ensureProjectMembership(id, currentUser)
+    await this.ensureProjectPermission(
+      id,
+      currentUser,
+      ProjectWorkspacePermission.PROJECT_VIEW
+    )
 
     return mapProjectToDto(project)
   }
@@ -120,7 +136,11 @@ export class ProjectsService {
     dto: UpdateProjectDto,
     currentUser: CurrentUserPayload
   ): Promise<ProjectDto> {
-    await this.ensureProjectMembership(id, currentUser)
+    await this.ensureProjectPermission(
+      id,
+      currentUser,
+      ProjectWorkspacePermission.PROJECT_MANAGE_MEMBERS
+    )
     const project = await this.prisma.project.update({
       where: { id },
       data: {
@@ -138,8 +158,6 @@ export class ProjectsService {
     organizationId: string,
     currentUser: CurrentUserPayload
   ): Promise<void> {
-    if (currentUser.role === GlobalRole.ADMIN) return
-
     const memberships = await this.prisma.membership.findMany({
       where: {
         organizationId,
@@ -150,18 +168,20 @@ export class ProjectsService {
     if (memberships.length === 0) throw new ForbiddenException("Forbidden")
   }
 
-  private async ensureProjectMembership(
+  private async ensureProjectPermission(
     projectId: string,
-    currentUser: CurrentUserPayload
+    currentUser: CurrentUserPayload,
+    permission: Parameters<
+      ProjectWorkspacePermissionService["hasPermission"]
+    >[1]
   ): Promise<void> {
-    if (currentUser.role === GlobalRole.ADMIN) return
-
-    const memberships = await this.prisma.membership.findMany({
-      where: {
-        projectId,
-        userId: currentUser.id
-      }
-    })
-    if (memberships.length === 0) throw new ForbiddenException("Forbidden")
+    const access =
+      await this.projectWorkspacePermissions.getEffectiveAccessForProject(
+        currentUser,
+        projectId
+      )
+    if (!this.projectWorkspacePermissions.hasPermission(access, permission)) {
+      throw new ForbiddenException("Forbidden")
+    }
   }
 }

@@ -64,7 +64,11 @@ export class ProjectsController {
 
   @Get(":id/policy")
   @Auth()
-  getPolicy(@Param("id") id: string) {
+  async getPolicy(
+    @Param("id") id: string,
+    @CurrentUser() user: CurrentUserPayload
+  ) {
+    await this.projectsService.getById(id, user)
     return this.projectPolicyService.getPolicy(id)
   }
 }
