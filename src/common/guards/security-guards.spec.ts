@@ -8,12 +8,14 @@ import { ROLES_KEY } from "../decorators/auth.decorator"
 import type { CurrentUserPayload } from "../types/current-user.type"
 import { RolesGuard } from "./roles.guard"
 import {
+  createBodyHash,
   createServiceSignature,
   SERVICE_SIGNATURE_HEADERS,
   ServiceSignatureGuard
 } from "./service-signature.guard"
 
 interface HeaderBackedRequest {
+  body?: unknown
   headers: Record<string, string | undefined>
   method: string
   originalUrl: string
@@ -57,7 +59,10 @@ function createSignedRequest(
   const requestId = "req_test_1"
   const method = overrides.method ?? "POST"
   const originalUrl = overrides.originalUrl ?? "/internal/jobs/job_1/events"
+  const body = overrides.body ?? { stage: "RUNNING", status: "RUNNING" }
+  const bodyHash = createBodyHash(body)
   const signature = createServiceSignature({
+    bodyHash,
     method,
     path: originalUrl,
     requestId,
@@ -66,6 +71,7 @@ function createSignedRequest(
     timestamp
   })
   const headers: Record<string, string | undefined> = {
+    [SERVICE_SIGNATURE_HEADERS.bodyHash]: bodyHash,
     [SERVICE_SIGNATURE_HEADERS.requestId]: requestId,
     [SERVICE_SIGNATURE_HEADERS.service]: service,
     [SERVICE_SIGNATURE_HEADERS.signature]: signature,
@@ -74,6 +80,7 @@ function createSignedRequest(
   const finalHeaders = overrides.headers ?? headers
 
   return {
+    body,
     headers: finalHeaders,
     method,
     originalUrl,
@@ -137,6 +144,16 @@ describe("ServiceSignatureGuard", () => {
     expect(() => guard.canActivate(context)).toThrow(UnauthorizedException)
   })
 
+  it("rejects tampered body with otherwise valid signature headers", () => {
+    const guard = new ServiceSignatureGuard(config)
+    const request = createSignedRequest()
+    request.body = { stage: "RUNNING", status: "COMPLETED" }
+
+    expect(() => guard.canActivate(createHttpContext(request))).toThrow(
+      UnauthorizedException
+    )
+  })
+
   it("rejects stale service signatures", () => {
     const secret = "internal-test-secret"
     const service = "dataforgeai-ml-service"
@@ -144,7 +161,10 @@ describe("ServiceSignatureGuard", () => {
     const requestId = "req_stale_1"
     const method = "POST"
     const originalUrl = "/internal/jobs/job_1/events"
+    const body = { stage: "RUNNING", status: "RUNNING" }
+    const bodyHash = createBodyHash(body)
     const signature = createServiceSignature({
+      bodyHash,
       method,
       path: originalUrl,
       requestId,
@@ -153,12 +173,14 @@ describe("ServiceSignatureGuard", () => {
       timestamp
     })
     const headers: Record<string, string> = {
+      [SERVICE_SIGNATURE_HEADERS.bodyHash]: bodyHash,
       [SERVICE_SIGNATURE_HEADERS.requestId]: requestId,
       [SERVICE_SIGNATURE_HEADERS.service]: service,
       [SERVICE_SIGNATURE_HEADERS.signature]: signature,
       [SERVICE_SIGNATURE_HEADERS.timestamp]: timestamp
     }
     const request: HeaderBackedRequest = {
+      body,
       headers,
       method,
       originalUrl,

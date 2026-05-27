@@ -5,6 +5,7 @@ import * as request from "supertest"
 
 import {
   ServiceSignatureGuard,
+  createBodyHash,
   createServiceSignature,
   SERVICE_SIGNATURE_HEADERS
 } from "src/common/guards/service-signature.guard"
@@ -99,7 +100,14 @@ describe("InternalJobEventsController API", () => {
     const timestamp = new Date().toISOString()
     const requestId = "req_test_1"
     const path = `/api/v1/internal/jobs/${JOB_ID}/events`
+    const body = {
+      progress: 30,
+      stage: "PROFILING",
+      status: PlatformJobStatus.RUNNING
+    }
+    const bodyHash = createBodyHash(body)
     const signature = createServiceSignature({
+      bodyHash,
       method: "POST",
       path,
       requestId,
@@ -113,12 +121,9 @@ describe("InternalJobEventsController API", () => {
       .set(SERVICE_SIGNATURE_HEADERS.service, SERVICE)
       .set(SERVICE_SIGNATURE_HEADERS.requestId, requestId)
       .set(SERVICE_SIGNATURE_HEADERS.timestamp, timestamp)
+      .set(SERVICE_SIGNATURE_HEADERS.bodyHash, bodyHash)
       .set(SERVICE_SIGNATURE_HEADERS.signature, signature)
-      .send({
-        progress: 30,
-        stage: "PROFILING",
-        status: PlatformJobStatus.RUNNING
-      })
+      .send(body)
       .expect(202)
 
     expect(stubBridge.ingest).toHaveBeenCalledWith(

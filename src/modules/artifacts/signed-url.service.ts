@@ -1,7 +1,6 @@
 import { ForbiddenException, Injectable } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config"
 
-import { GlobalRole } from "src/common/constants/roles.constants"
 import type { CurrentUserPayload } from "src/common/types/current-user.type"
 import { PrismaService } from "../../prisma/prisma.service"
 import {
@@ -17,11 +16,13 @@ export type ArtifactVisibility =
 
 export interface IssueSignedDownloadUrlInput {
   artifactId: string
+  artifactKind?: string
   bucket: string
   filenameHint?: string
   objectKey: string
   organizationId: string
   projectId: string
+  sha256?: string
   visibility: ArtifactVisibility
 }
 
@@ -49,7 +50,7 @@ export class SignedUrlService {
     input: IssueSignedDownloadUrlInput,
     currentUser: CurrentUserPayload
   ): Promise<SignedDownloadUrlIssued> {
-    this.assertVisibilityAccess(input.visibility, currentUser)
+    this.assertUserFacingVisibility(input.visibility)
 
     const ttl = this.configService.getOrThrow<number>(
       "objectStorage.signedUrlTtlSeconds"
@@ -75,26 +76,10 @@ export class SignedUrlService {
     }
   }
 
-  private assertVisibilityAccess(
-    visibility: ArtifactVisibility,
-    currentUser: CurrentUserPayload
-  ): void {
-    if (
-      visibility === "SYSTEM_INTERNAL" &&
-      currentUser.role !== GlobalRole.ADMIN
-    ) {
+  private assertUserFacingVisibility(visibility: ArtifactVisibility): void {
+    if (visibility === "SYSTEM_INTERNAL") {
       throw new ForbiddenException(
-        "Signed URLs are not allowed for SYSTEM_INTERNAL artifacts"
-      )
-    }
-
-    if (
-      visibility === "PRIVACY_RESTRICTED" &&
-      currentUser.role !== GlobalRole.ADMIN &&
-      currentUser.role !== GlobalRole.RISK_OFFICER
-    ) {
-      throw new ForbiddenException(
-        "Privacy-restricted artifacts require ADMIN or RISK_OFFICER role"
+        "Signed URLs are not allowed for SYSTEM_INTERNAL artifacts through user routes"
       )
     }
   }
@@ -120,10 +105,12 @@ export class SignedUrlService {
         entityType: "Artifact",
         eventType: SIGNED_URL_ISSUED_EVENT,
         metadata: {
+          artifactId: input.artifactId,
+          artifactKind: input.artifactKind ?? null,
           bucket: input.bucket,
           expiresAtIso: signed.expiresAtIso,
           expiresInSeconds: signed.expiresInSeconds,
-          objectKey: input.objectKey,
+          sha256: input.sha256 ?? null,
           visibility: input.visibility
         },
         organizationId: input.organizationId,

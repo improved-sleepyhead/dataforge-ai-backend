@@ -142,9 +142,13 @@ export class ComputeClientService {
     timeoutMs: number
   }): Promise<TResponse> {
     const url = `${this.baseUrl()}${input.path}`
+    const scope = readComputeScope(input.body)
     const headers = this.signatureService.buildHeaders({
+      body: input.body,
       method: input.method,
-      path: input.path
+      organizationId: scope.organizationId,
+      path: input.path,
+      projectId: scope.projectId
     })
     const requestHeaders: Record<string, string> = {
       ...headers,
@@ -229,5 +233,21 @@ export class ComputeClientService {
 
   private jobTimeoutMs(): number {
     return this.configService.getOrThrow<number>("compute.jobTimeoutMs")
+  }
+}
+
+function readComputeScope(body: object | undefined): {
+  organizationId?: string
+  projectId?: string
+} {
+  if (!body || typeof body !== "object") return {}
+  const record = body as Record<string, unknown>
+  return {
+    organizationId:
+      typeof record.organization_id === "string"
+        ? record.organization_id
+        : undefined,
+    projectId:
+      typeof record.project_id === "string" ? record.project_id : undefined
   }
 }

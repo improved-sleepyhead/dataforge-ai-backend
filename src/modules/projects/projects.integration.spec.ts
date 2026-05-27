@@ -127,9 +127,13 @@ describe("ProjectsModule integration", () => {
         return Promise.resolve(project)
       }),
       findMany: jest.fn(({ where }: { where: Record<string, unknown> }) => {
-        const ids = readInIds(where.id)
+        const { ids, organizationIds } = readProjectWhere(where)
         return Promise.resolve(
-          [...projects.values()].filter(project => ids.includes(project.id))
+          [...projects.values()].filter(
+            project =>
+              ids.includes(project.id) ||
+              organizationIds.includes(project.organizationId)
+          )
         )
       }),
       findUnique: jest.fn(({ where }: { where: { id: string } }) => {
@@ -250,6 +254,22 @@ describe("ProjectsModule integration", () => {
     })
   })
 
+  it("lists organization-level projects inherited from org membership", async () => {
+    const token = jwtService.sign({ id: adminUser.id })
+
+    const response = await request(getServer())
+      .get("/api/v1/projects")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200)
+
+    expect(response.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: existingProject.id }),
+        expect.objectContaining({ id: hiddenProject.id })
+      ])
+    )
+  })
+
   it("lists only projects scoped by project membership", async () => {
     const token = jwtService.sign({ id: memberUser.id })
 
@@ -287,6 +307,9 @@ function matchesMembership(
   if (typeof where.projectId === "string") {
     return membership.projectId === where.projectId
   }
+  if (isRecord(where.projectId) && Array.isArray(where.projectId.in)) {
+    return where.projectId.in.includes(membership.projectId)
+  }
   if (
     isRecord(where.projectId) &&
     "not" in where.projectId &&
@@ -300,6 +323,21 @@ function matchesMembership(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
+}
+
+function readProjectWhere(where: Record<string, unknown>): {
+  ids: string[]
+  organizationIds: string[]
+} {
+  const ids = new Set<string>()
+  const organizationIds = new Set<string>()
+  const clauses = Array.isArray(where.OR) ? where.OR : [where]
+  for (const clause of clauses) {
+    if (!isRecord(clause)) continue
+    for (const id of readInIds(clause.id)) ids.add(id)
+    for (const id of readInIds(clause.organizationId)) organizationIds.add(id)
+  }
+  return { ids: [...ids], organizationIds: [...organizationIds] }
 }
 
 function readInIds(value: unknown): string[] {

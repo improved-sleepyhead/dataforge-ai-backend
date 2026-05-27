@@ -16,6 +16,7 @@ import {
   ObjectStorageService,
   type S3LikeClient
 } from "./object-storage.service"
+import { ProjectWorkspacePermissionService } from "../projects/policies/project-workspace-permission.service"
 import { SignedUrlService } from "./signed-url.service"
 import type { ArtifactRecordLike } from "./artifact.mapper"
 
@@ -47,6 +48,13 @@ const riskUser = {
   role: GlobalRole.RISK_OFFICER
 } satisfies CurrentUserPayload
 
+const viewerRiskUser = {
+  email: "viewer-risk@example.test",
+  id: "user_viewer_risk",
+  name: "Viewer Risk",
+  role: GlobalRole.RISK_OFFICER
+} satisfies CurrentUserPayload
+
 const outsiderUser = {
   email: "outsider@example.test",
   id: "user_outsider",
@@ -62,6 +70,16 @@ const memberMembership: MembershipRecord = {
   role: GlobalRole.ML_ENGINEER,
   updatedAt: new Date(FIXED_NOW_MS).toISOString(),
   userId: memberUser.id
+}
+
+const viewerRiskMembership: MembershipRecord = {
+  createdAt: new Date(FIXED_NOW_MS).toISOString(),
+  id: "m_viewer_risk",
+  organizationId: project.organizationId,
+  projectId: project.id,
+  role: GlobalRole.VIEWER,
+  updatedAt: new Date(FIXED_NOW_MS).toISOString(),
+  userId: viewerRiskUser.id
 }
 
 const riskMembership: MembershipRecord = {
@@ -158,7 +176,8 @@ describe("ArtifactsModule integration", () => {
         return Promise.resolve(
           memberships.filter(membership => {
             if (userId && membership.userId !== userId) return false
-            if (projectId && membership.projectId !== projectId) return false
+            if (projectId !== undefined && membership.projectId !== projectId)
+              return false
             return true
           })
         )
@@ -173,6 +192,7 @@ describe("ArtifactsModule integration", () => {
       providers: [
         ArtifactsService,
         ObjectStorageService,
+        ProjectWorkspacePermissionService,
         SignedUrlService,
         { provide: ConfigService, useValue: configService },
         { provide: PrismaService, useValue: prisma },
@@ -191,7 +211,7 @@ describe("ArtifactsModule integration", () => {
     jest.clearAllMocks()
     artifacts.clear()
     memberships.length = 0
-    memberships.push(memberMembership, riskMembership)
+    memberships.push(memberMembership, riskMembership, viewerRiskMembership)
     auditEvents.length = 0
   })
 
@@ -269,6 +289,23 @@ describe("ArtifactsModule integration", () => {
     ).rejects.toThrow(ForbiddenException)
   })
 
+  it("blocks PRIVACY_RESTRICTED artifact when JWT role is risk but membership is viewer", async () => {
+    artifacts.set(
+      "artifact_privacy",
+      buildArtifact({
+        id: "artifact_privacy",
+        objectKey:
+          "orgs/org_1/projects/project_1/datasets/dataset_1/versions/dv_1/privacy/restricted.jsonl",
+        uri: "s3://dataforgeai-artifacts/orgs/org_1/projects/project_1/datasets/dataset_1/versions/dv_1/privacy/restricted.jsonl",
+        visibility: "PRIVACY_RESTRICTED"
+      })
+    )
+
+    await expect(
+      artifactsService.getById("artifact_privacy", viewerRiskUser)
+    ).rejects.toThrow(ForbiddenException)
+  })
+
   it("issues a signed URL for PRIVACY_RESTRICTED artifact and writes SIGNED_URL_ISSUED audit", async () => {
     artifacts.set(
       "artifact_privacy",
@@ -301,6 +338,8 @@ describe("ArtifactsModule integration", () => {
     const metadata = audit.metadata
     expect(metadata.visibility).toBe("PRIVACY_RESTRICTED")
     expect(metadata.expiresInSeconds).toBe(600)
+    expect(metadata).not.toHaveProperty("objectKey")
+    expect(JSON.stringify(audit)).not.toContain("restricted.jsonl")
     expect(JSON.stringify(audit)).not.toContain("https://example/signed-url")
   })
 

@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config"
 
 import { configuration } from "./config/configuration"
 import { validate } from "./config/validation"
+import { ActionPlansModule } from "./modules/action-plans/action-plans.module"
 import { AuthModule } from "./modules/auth/auth.module"
 import { ArtifactsModule } from "./modules/artifacts/artifacts.module"
 import { ComputeModule } from "./modules/compute/compute.module"
@@ -30,7 +31,8 @@ import { UserModule } from "./modules/user/user.module"
     UploadSessionsModule,
     JobsModule,
     ComputeModule,
-    ReportsModule
+    ReportsModule,
+    ActionPlansModule
   ]
 })
 export class AppModule {}

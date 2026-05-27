@@ -42,6 +42,7 @@ const RAW_ARCHIVE_KIND = "RAW_ARCHIVE"
 const RAW_ARTIFACT_VISIBILITY = "PUBLIC_WITHIN_PROJECT"
 const UPLOAD_SESSION_CREATED_EVENT = "UPLOAD_SESSION_CREATED"
 const UPLOAD_SESSION_COMPLETED_EVENT = "UPLOAD_SESSION_COMPLETED"
+const RAW_VERSION_CREATE_MAX_ATTEMPTS = 3
 
 interface UploadSessionRecordLike {
   clientSha256: null | string
@@ -442,9 +443,49 @@ export class UploadSessionsService {
   }): Promise<CompleteUploadSessionResponseDto> {
     const { currentUser, dataset, dto, project, session } = input
 
-    const versionName = await this.allocateRawVersionName(dataset.id)
+    return this.materializeRawArtifactAndVersionWithRetry({
+      currentUser,
+      dataset,
+      dto,
+      project,
+      session
+    })
+  }
+
+  private async materializeRawArtifactAndVersionWithRetry(input: {
+    currentUser: CurrentUserPayload
+    dataset: DatasetRecord
+    dto: CompleteUploadSessionDto
+    project: ProjectRecord
+    session: UploadSessionRecordLike
+  }): Promise<CompleteUploadSessionResponseDto> {
+    let lastError: unknown
+    for (
+      let attempt = 1;
+      attempt <= RAW_VERSION_CREATE_MAX_ATTEMPTS;
+      attempt += 1
+    ) {
+      try {
+        return await this.materializeRawArtifactAndVersionOnce(input)
+      } catch (error) {
+        if (!isUniqueVersionNameConflict(error)) throw error
+        lastError = error
+      }
+    }
+    throw lastError
+  }
+
+  private async materializeRawArtifactAndVersionOnce(input: {
+    currentUser: CurrentUserPayload
+    dataset: DatasetRecord
+    dto: CompleteUploadSessionDto
+    project: ProjectRecord
+    session: UploadSessionRecordLike
+  }): Promise<CompleteUploadSessionResponseDto> {
+    const { currentUser, dataset, dto, project, session } = input
 
     return this.db.$transaction(async tx => {
+      const versionName = await this.allocateRawVersionName(tx, dataset.id)
       const version = await tx.datasetVersion.create({
         data: {
           createdByUserId: currentUser.id,
@@ -613,8 +654,11 @@ export class UploadSessionsService {
     await this.db.auditEvent.create({ data })
   }
 
-  private async allocateRawVersionName(datasetId: string): Promise<string> {
-    const last = await this.db.datasetVersion.findFirst({
+  private async allocateRawVersionName(
+    tx: UploadSessionsPrismaClient,
+    datasetId: string
+  ): Promise<string> {
+    const last = await tx.datasetVersion.findFirst({
       orderBy: { createdAt: "desc" },
       where: { datasetId }
     })
@@ -697,4 +741,16 @@ function generateUploadSessionId(): string {
 
 function randomVersionSuffix(): string {
   return `${Date.now()}`
+}
+
+function isUniqueVersionNameConflict(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false
+  const record = error as Record<string, unknown>
+  if (record.code !== "P2002") return false
+  const meta = record.meta
+  if (!meta || typeof meta !== "object") return true
+  const target = (meta as Record<string, unknown>).target
+  return Array.isArray(target)
+    ? target.includes("datasetId") && target.includes("versionName")
+    : true
 }

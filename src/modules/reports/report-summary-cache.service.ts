@@ -70,11 +70,17 @@ function redactSummary(
   const result: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(summary)) {
     if (FORBIDDEN_SUMMARY_KEYS.has(key)) continue
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      result[key] = redactSummary(value as Record<string, unknown>)
-    } else {
-      result[key] = value
-    }
+    result[key] = redactSummaryValue(value)
   }
   return result
+}
+
+function redactSummaryValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(item => redactSummaryValue(item))
+  }
+  if (value && typeof value === "object") {
+    return redactSummary(value as Record<string, unknown>)
+  }
+  return value
 }
