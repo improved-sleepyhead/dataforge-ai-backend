@@ -10,6 +10,7 @@ import { DatasetsModule } from "./modules/datasets/datasets.module"
 import { JobsModule } from "./modules/jobs/jobs.module"
 import { OrganizationsModule } from "./modules/organizations/organizations.module"
 import { ProjectsModule } from "./modules/projects/projects.module"
+import { ReportsModule } from "./modules/reports/reports.module"
 import { UploadSessionsModule } from "./modules/upload-sessions/upload-sessions.module"
 import { UserModule } from "./modules/user/user.module"
 
@@ -28,7 +29,8 @@ import { UserModule } from "./modules/user/user.module"
     ArtifactsModule,
     UploadSessionsModule,
     JobsModule,
-    ComputeModule
+    ComputeModule,
+    ReportsModule
   ]
 })
 export class AppModule {}
