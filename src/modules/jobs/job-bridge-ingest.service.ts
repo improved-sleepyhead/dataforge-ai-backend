@@ -85,6 +85,15 @@ interface BridgePrismaClient {
       where: { bucket_objectKey: { bucket: string; objectKey: string } }
     }): Promise<ArtifactRecordLike | null>
   }
+  datasetVersion: {
+    findUnique(args: {
+      where: { id: string }
+    }): Promise<{ id: string; state: string } | null>
+    update(args: {
+      data: Record<string, unknown>
+      where: { id: string }
+    }): Promise<{ id: string; state: string }>
+  }
   jobEvent: {
     create(args: {
       data: {
@@ -252,6 +261,27 @@ export class JobBridgeIngestService {
           data: updateData,
           where: { id: job.id }
         })
+      }
+
+      // PRD §3.3 acceptance: a successful ANALYZE_ONLY moves a RAW
+      // DatasetVersion to PROFILED only after compute completion. We do this
+      // inside the same transaction so terminal status, JobEvent and version
+      // state stay consistent.
+      if (
+        !wasTerminal &&
+        nextStatus === PlatformJobStatus.COMPLETED &&
+        job.jobType === "ANALYZE_ONLY" &&
+        typeof job.datasetVersionId === "string"
+      ) {
+        const version = await tx.datasetVersion.findUnique({
+          where: { id: job.datasetVersionId }
+        })
+        if (version && version.state === "RAW") {
+          await tx.datasetVersion.update({
+            data: { state: "PROFILED" },
+            where: { id: job.datasetVersionId }
+          })
+        }
       }
 
       return {

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Post,
   UsePipes,
@@ -12,8 +13,10 @@ import { GlobalRole } from "src/common/constants/roles.constants"
 import { Auth } from "src/common/decorators/auth.decorator"
 import { CurrentUser } from "src/common/decorators/user.decorator"
 import type { CurrentUserPayload } from "src/common/types/current-user.type"
+import { AnalyzeService } from "./analyze.service"
 import { DatasetVersionActionsService } from "./dataset-version-actions.service"
 import { DatasetsService } from "./datasets.service"
+import { AnalyzeDatasetVersionDto } from "./dto/analyze.dto"
 import { CreateDatasetDto } from "./dto/create-dataset.dto"
 
 @Controller()
@@ -21,7 +24,8 @@ import { CreateDatasetDto } from "./dto/create-dataset.dto"
 export class DatasetsController {
   constructor(
     private readonly datasetsService: DatasetsService,
-    private readonly datasetVersionActionsService: DatasetVersionActionsService
+    private readonly datasetVersionActionsService: DatasetVersionActionsService,
+    private readonly analyzeService: AnalyzeService
   ) {}
 
   @Post("projects/:projectId/datasets")
@@ -69,6 +73,21 @@ export class DatasetsController {
   ) {
     return this.datasetVersionActionsService.getAvailableActions(
       versionId,
+      user
+    )
+  }
+
+  @Post("dataset-versions/:versionId/analyze")
+  @Auth()
+  @HttpCode(202)
+  analyze(
+    @Param("versionId") versionId: string,
+    @Body() dto: AnalyzeDatasetVersionDto,
+    @CurrentUser() user: CurrentUserPayload
+  ) {
+    return this.analyzeService.analyze(
+      versionId,
+      { idempotencyKey: dto.idempotencyKey },
       user
     )
   }
