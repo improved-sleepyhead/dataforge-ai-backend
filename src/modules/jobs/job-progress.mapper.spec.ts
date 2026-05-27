@@ -7,11 +7,11 @@ import { PlatformJobStatus } from "./job-state-machine"
 describe("job-progress mapper", () => {
   it("snaps progress to 100 when status is COMPLETED", () => {
     const view = deriveJobProgressView({
-      stage: "FINALIZING",
+      stage: "ANALYZE_COMPLETED",
       status: PlatformJobStatus.COMPLETED
     })
     expect(view.progress).toBe(100)
-    expect(view.stageLabel).toBe("Finalizing")
+    expect(view.stageLabel).toBe("Analyze completed")
   })
 
   it("returns reported progress unchanged for FAILED and CANCELLED", () => {
@@ -29,17 +29,19 @@ describe("job-progress mapper", () => {
 
   it("derives percent from the matched plan step when reported progress is missing", () => {
     const view = deriveJobProgressView({
-      stage: "PROFILING",
+      stage: "TABULAR_PROFILE_COMPLETED",
       status: PlatformJobStatus.RUNNING
     })
     const planStep = ANALYZE_ONLY_PROGRESS_PLAN.find(
-      step => step.stage === "PROFILING"
+      step => step.stage === "TABULAR_PROFILE_COMPLETED"
     )
     expect(planStep).toBeDefined()
     expect(view.progress).toBe(planStep?.endPercent)
-    expect(view.stageLabel).toBe("Profiling tabular and text")
+    expect(view.stageLabel).toBe("Tabular profile completed")
     expect(view.stepIndex).toBe(
-      ANALYZE_ONLY_PROGRESS_PLAN.findIndex(step => step.stage === "PROFILING")
+      ANALYZE_ONLY_PROGRESS_PLAN.findIndex(
+        step => step.stage === "TABULAR_PROFILE_COMPLETED"
+      )
     )
     expect(view.stepCount).toBe(ANALYZE_ONLY_PROGRESS_PLAN.length)
   })
@@ -47,14 +49,14 @@ describe("job-progress mapper", () => {
   it("respects explicit stepIndex/stepCount/progress when provided", () => {
     const view = deriveJobProgressView({
       reportedProgress: 73,
-      reportedStepCount: 5,
-      reportedStepIndex: 3,
-      stage: "BUILDING_EVIDENCE",
+      reportedStepCount: 8,
+      reportedStepIndex: 5,
+      stage: "EVIDENCE_BUNDLE_CREATED",
       status: PlatformJobStatus.RUNNING
     })
     expect(view.progress).toBe(73)
-    expect(view.stepIndex).toBe(3)
-    expect(view.stepCount).toBe(5)
+    expect(view.stepIndex).toBe(5)
+    expect(view.stepCount).toBe(8)
   })
 
   it("clamps progress between 0 and 100 and rounds to integer", () => {

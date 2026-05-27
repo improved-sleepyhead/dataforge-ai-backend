@@ -196,7 +196,7 @@ describe("JobsModule integration", () => {
       JOB_ID,
       buildJob({
         progress: 55,
-        stage: "PROFILING",
+        stage: "TABULAR_PROFILE_COMPLETED",
         startedAt: "2026-05-27T00:00:01.000Z",
         status: PlatformJobStatus.RUNNING
       })
@@ -207,8 +207,8 @@ describe("JobsModule integration", () => {
 
     expect(dto.id).toBe(JOB_ID)
     expect(dto.status).toBe(PlatformJobStatus.RUNNING)
-    expect(dto.stage).toBe("PROFILING")
-    expect(dto.stageLabel).toBe("Profiling tabular and text")
+    expect(dto.stage).toBe("TABULAR_PROFILE_COMPLETED")
+    expect(dto.stageLabel).toBe("Tabular profile completed")
     expect(dto.progress).toBe(55)
     expect(dto.stepCount).toBeGreaterThan(0)
   })

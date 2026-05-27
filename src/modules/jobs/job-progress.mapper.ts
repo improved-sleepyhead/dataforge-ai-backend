@@ -44,45 +44,51 @@ export interface JobProgressView {
 
 /**
  * Default progress plan for ANALYZE_ONLY (PRD §3.3 with PRD §3.3.1 step-based
- * progress). Each step's endPercent represents the progress percent reached
- * once the step finishes successfully.
+ * progress; mapping fixed by TASK-018 acceptance criteria). Each step's
+ * endPercent represents the progress percent reached once the step finishes
+ * successfully.
  */
 export const ANALYZE_ONLY_PROGRESS_PLAN: readonly JobStepDefinition[] =
   Object.freeze([
     Object.freeze({
       endPercent: 5,
-      label: "Queued",
-      stage: "QUEUED"
+      label: "Analyze started",
+      stage: "ANALYZE_STARTED"
     }),
     Object.freeze({
       endPercent: 15,
-      label: "Ingesting archive",
-      stage: "INGESTING"
+      label: "Archive validated",
+      stage: "ARCHIVE_VALIDATED"
     }),
     Object.freeze({
-      endPercent: 30,
-      label: "Validating manifest",
-      stage: "VALIDATING_MANIFEST"
+      endPercent: 25,
+      label: "Raw manifest created",
+      stage: "RAW_MANIFEST_CREATED"
     }),
     Object.freeze({
-      endPercent: 55,
-      label: "Profiling tabular and text",
-      stage: "PROFILING"
+      endPercent: 45,
+      label: "Tabular profile completed",
+      stage: "TABULAR_PROFILE_COMPLETED"
+    }),
+    Object.freeze({
+      endPercent: 60,
+      label: "Evidence bundle created",
+      stage: "EVIDENCE_BUNDLE_CREATED"
     }),
     Object.freeze({
       endPercent: 75,
-      label: "Building evidence",
-      stage: "BUILDING_EVIDENCE"
+      label: "Decision report created",
+      stage: "DECISION_REPORT_CREATED"
     }),
     Object.freeze({
       endPercent: 90,
-      label: "Compiling decision report",
-      stage: "DECISION_REPORT"
+      label: "Review queue created",
+      stage: "REVIEW_QUEUE_CREATED"
     }),
     Object.freeze({
       endPercent: 100,
-      label: "Finalizing",
-      stage: "FINALIZING"
+      label: "Analyze completed",
+      stage: "ANALYZE_COMPLETED"
     })
   ])
 
