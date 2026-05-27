@@ -1,4 +1,5 @@
 import { ForbiddenException } from "@nestjs/common"
+import { ConfigModule } from "@nestjs/config"
 import { Test } from "@nestjs/testing"
 
 import { GlobalRole } from "src/common/constants/roles.constants"
@@ -129,7 +130,30 @@ describe("DatasetsModule integration", () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [DatasetsModule]
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          load: [
+            () => ({
+              app: { apiPrefix: "api/v1" },
+              compute: {
+                baseUrl: "http://compute.test",
+                healthTimeoutMs: 5_000,
+                jobTimeoutMs: 30_000,
+                serviceIdentity: "dataforgeai-backend",
+                signatureTtlSeconds: 300,
+                signingSecret: "test-compute-secret"
+              },
+              objectStorage: {
+                bucket: "dataforgeai-artifacts",
+                region: "us-east-1",
+                signedUrlTtlSeconds: 600
+              }
+            })
+          ]
+        }),
+        DatasetsModule
+      ]
     })
       .overrideProvider(PrismaService)
       .useValue(prisma)

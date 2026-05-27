@@ -11,6 +11,14 @@ export const configuration = (): BackendConfiguration => {
       nodeEnv: env.NODE_ENV,
       port: env.PORT
     },
+    compute: {
+      baseUrl: env.COMPUTE_BASE_URL,
+      healthTimeoutMs: env.COMPUTE_HEALTH_TIMEOUT_MS,
+      jobTimeoutMs: env.COMPUTE_JOB_TIMEOUT_MS,
+      serviceIdentity: env.COMPUTE_SERVICE_IDENTITY,
+      signatureTtlSeconds: env.COMPUTE_SIGNATURE_TTL_SECONDS,
+      signingSecret: env.COMPUTE_SIGNING_SECRET
+    },
     database: {
       runtimeMode: env.DATABASE_RUNTIME_MODE,
       url: env.DATABASE_URL

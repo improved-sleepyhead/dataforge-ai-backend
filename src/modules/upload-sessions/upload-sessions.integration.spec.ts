@@ -142,8 +142,9 @@ describe("UploadSessionsModule integration", () => {
     getSignedUrlPromise: jest.fn(
       (
         operation: "getObject" | "putObject",
-        _params: object
+        params: object
       ): Promise<string> => {
+        void params
         return Promise.resolve(
           `https://signed.example/${operation}/url?token=stub`
         )
@@ -166,9 +167,8 @@ describe("UploadSessionsModule integration", () => {
     })
   }
 
-  /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/unbound-method */
+  /* eslint-disable @typescript-eslint/unbound-method */
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   type PrismaStub = any
 
   function makeTx(): PrismaStub {
@@ -584,4 +584,4 @@ describe("UploadSessionsModule integration", () => {
   })
 })
 
-/* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/unbound-method */
+/* eslint-enable @typescript-eslint/unbound-method */

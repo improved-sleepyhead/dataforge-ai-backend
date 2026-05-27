@@ -22,6 +22,14 @@ export interface BackendConfiguration {
     nodeEnv: NodeEnv
     port: number
   }
+  compute: {
+    baseUrl: string
+    healthTimeoutMs: number
+    jobTimeoutMs: number
+    serviceIdentity: string
+    signatureTtlSeconds: number
+    signingSecret: string
+  }
   database: {
     runtimeMode: DatabaseRuntimeMode
     url: string
@@ -43,6 +51,12 @@ export interface BackendConfiguration {
 }
 
 export interface EnvironmentVariables {
+  COMPUTE_BASE_URL?: string
+  COMPUTE_HEALTH_TIMEOUT_MS?: string
+  COMPUTE_JOB_TIMEOUT_MS?: string
+  COMPUTE_SERVICE_IDENTITY?: string
+  COMPUTE_SIGNATURE_TTL_SECONDS?: string
+  COMPUTE_SIGNING_SECRET?: string
   DATABASE_RUNTIME_MODE?: string
   DATABASE_URL?: string
   NODE_ENV?: string

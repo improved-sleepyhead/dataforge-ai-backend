@@ -145,6 +145,52 @@ export interface UserRecord extends UserWriteData {
   role: string
 }
 
+export interface PlatformJobWriteData extends Record<string, unknown> {
+  actionPlanId?: null | string
+  computeRunId?: null | string
+  datasetId?: null | string
+  datasetVersionId?: null | string
+  errorCode?: null | string
+  errorMessage?: null | string
+  idempotencyKey?: null | string
+  jobType: string
+  organizationId: string
+  progress?: null | number
+  projectId: string
+  requestPayloadSummary?: null | Record<string, unknown>
+  requestedByUserId: string
+  retryable?: boolean | null
+  stage?: null | string
+  status?: string
+  stepCount?: null | number
+  stepIndex?: null | number
+}
+
+export interface PlatformJobRecord
+  extends PlatformJobWriteData,
+    TimestampedRecord {
+  finishedAt?: Date | null | string
+  id: string
+  startedAt?: Date | null | string
+  status: string
+}
+
+export interface JobEventWriteData extends Record<string, unknown> {
+  artifactIds?: string[]
+  message?: null | string
+  payload?: null | Record<string, unknown>
+  platformJobId: string
+  progress?: null | number
+  stage: string
+  status: string
+  stepCount?: null | number
+  stepIndex?: null | number
+}
+
+export interface JobEventRecord extends JobEventWriteData, TimestampedRecord {
+  id: string
+}
+
 interface PrismaLifecycle {
   $connect(): Promise<void>
   $disconnect(): Promise<void>
