@@ -5,6 +5,7 @@ import { configuration } from "./config/configuration"
 import { validate } from "./config/validation"
 import { AuthModule } from "./modules/auth/auth.module"
 import { ArtifactsModule } from "./modules/artifacts/artifacts.module"
+import { ComputeModule } from "./modules/compute/compute.module"
 import { DatasetsModule } from "./modules/datasets/datasets.module"
 import { JobsModule } from "./modules/jobs/jobs.module"
 import { OrganizationsModule } from "./modules/organizations/organizations.module"
@@ -26,7 +27,8 @@ import { UserModule } from "./modules/user/user.module"
     DatasetsModule,
     ArtifactsModule,
     UploadSessionsModule,
-    JobsModule
+    JobsModule,
+    ComputeModule
   ]
 })
 export class AppModule {}

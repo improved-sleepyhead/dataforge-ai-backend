@@ -7,6 +7,12 @@ import {
 } from "./env.schema"
 
 interface ValidatedEnvironment {
+  COMPUTE_BASE_URL: string
+  COMPUTE_HEALTH_TIMEOUT_MS: number
+  COMPUTE_JOB_TIMEOUT_MS: number
+  COMPUTE_SERVICE_IDENTITY: string
+  COMPUTE_SIGNATURE_TTL_SECONDS: number
+  COMPUTE_SIGNING_SECRET: string
   DATABASE_RUNTIME_MODE: DatabaseRuntimeMode
   DATABASE_URL: string
   NODE_ENV: NodeEnv
@@ -28,6 +34,14 @@ const DEFAULT_OBJECT_STORAGE_REGION = "us-east-1"
 const DEFAULT_SIGNED_URL_TTL_SECONDS = 600
 const MIN_SIGNED_URL_TTL_SECONDS = 60
 const MAX_SIGNED_URL_TTL_SECONDS = 900
+
+const DEFAULT_COMPUTE_BASE_URL = "http://dataforgeai-ml-service:8000"
+const DEFAULT_COMPUTE_SERVICE_IDENTITY = "dataforgeai-backend"
+const DEFAULT_COMPUTE_HEALTH_TIMEOUT_MS = 5_000
+const DEFAULT_COMPUTE_JOB_TIMEOUT_MS = 30_000
+const DEFAULT_COMPUTE_SIGNATURE_TTL_SECONDS = 300
+const MIN_COMPUTE_SIGNATURE_TTL_SECONDS = 30
+const MAX_COMPUTE_SIGNATURE_TTL_SECONDS = 900
 
 export function validate(
   config: NodeJS.ProcessEnv | EnvironmentVariables
@@ -75,11 +89,44 @@ export function validate(
     errors
   )
 
+  const computeBaseUrl = readOptionalString(
+    config.COMPUTE_BASE_URL,
+    DEFAULT_COMPUTE_BASE_URL
+  )
+  const computeServiceIdentity = readOptionalString(
+    config.COMPUTE_SERVICE_IDENTITY,
+    DEFAULT_COMPUTE_SERVICE_IDENTITY
+  )
+  const computeSigningSecret =
+    readOptionalString(config.COMPUTE_SIGNING_SECRET) ?? ""
+  const computeHealthTimeoutMs = readPositiveInt(
+    config.COMPUTE_HEALTH_TIMEOUT_MS,
+    "COMPUTE_HEALTH_TIMEOUT_MS",
+    DEFAULT_COMPUTE_HEALTH_TIMEOUT_MS,
+    errors
+  )
+  const computeJobTimeoutMs = readPositiveInt(
+    config.COMPUTE_JOB_TIMEOUT_MS,
+    "COMPUTE_JOB_TIMEOUT_MS",
+    DEFAULT_COMPUTE_JOB_TIMEOUT_MS,
+    errors
+  )
+  const computeSignatureTtlSeconds = readSignatureTtl(
+    config.COMPUTE_SIGNATURE_TTL_SECONDS,
+    errors
+  )
+
   if (errors.length > 0) {
     throw new Error(`Configuration validation failed: ${errors.join("; ")}`)
   }
 
   return {
+    COMPUTE_BASE_URL: computeBaseUrl,
+    COMPUTE_HEALTH_TIMEOUT_MS: computeHealthTimeoutMs,
+    COMPUTE_JOB_TIMEOUT_MS: computeJobTimeoutMs,
+    COMPUTE_SERVICE_IDENTITY: computeServiceIdentity,
+    COMPUTE_SIGNATURE_TTL_SECONDS: computeSignatureTtlSeconds,
+    COMPUTE_SIGNING_SECRET: computeSigningSecret,
     DATABASE_RUNTIME_MODE: databaseRuntimeMode,
     DATABASE_URL: databaseUrl,
     NODE_ENV: nodeEnv,
@@ -171,6 +218,38 @@ function readSignedUrlTtl(value: string | undefined, errors: string[]): number {
   }
 
   return ttl
+}
+
+function readPositiveInt(
+  value: string | undefined,
+  name: string,
+  defaultValue: number,
+  errors: string[]
+): number {
+  if (!value || value.trim().length === 0) return defaultValue
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    errors.push(`${name} must be a positive integer`)
+    return defaultValue
+  }
+  return parsed
+}
+
+function readSignatureTtl(value: string | undefined, errors: string[]): number {
+  if (!value || value.trim().length === 0)
+    return DEFAULT_COMPUTE_SIGNATURE_TTL_SECONDS
+  const parsed = Number(value)
+  if (
+    !Number.isInteger(parsed) ||
+    parsed < MIN_COMPUTE_SIGNATURE_TTL_SECONDS ||
+    parsed > MAX_COMPUTE_SIGNATURE_TTL_SECONDS
+  ) {
+    errors.push(
+      `COMPUTE_SIGNATURE_TTL_SECONDS must be an integer between ${MIN_COMPUTE_SIGNATURE_TTL_SECONDS} and ${MAX_COMPUTE_SIGNATURE_TTL_SECONDS}`
+    )
+    return DEFAULT_COMPUTE_SIGNATURE_TTL_SECONDS
+  }
+  return parsed
 }
 
 function readBoolean(
