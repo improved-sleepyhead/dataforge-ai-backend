@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config"
 
+import { ProjectsModule } from "../projects/projects.module"
 import { ArtifactScopeValidator } from "./artifact-scope.validator"
 import { ArtifactsController } from "./artifacts.controller"
 import { ArtifactsService } from "./artifacts.service"
@@ -12,6 +13,7 @@ import {
 import { SignedUrlService } from "./signed-url.service"
 
 @Module({
+  imports: [ProjectsModule],
   controllers: [ArtifactsController],
   providers: [
     ArtifactScopeValidator,

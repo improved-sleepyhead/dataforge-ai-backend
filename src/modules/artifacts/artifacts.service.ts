@@ -4,13 +4,14 @@ import {
   NotFoundException
 } from "@nestjs/common"
 
-import { GlobalRole } from "src/common/constants/roles.constants"
 import type { CurrentUserPayload } from "src/common/types/current-user.type"
 import type {
   AuditEventWriteData,
   MembershipRecord
 } from "../../prisma/prisma.service"
 import { PrismaService } from "../../prisma/prisma.service"
+import { ProjectWorkspacePermission } from "../projects/policies/permissions.constants"
+import { ProjectWorkspacePermissionService } from "../projects/policies/project-workspace-permission.service"
 import {
   type ArtifactRecordLike,
   mapArtifactToDto,
@@ -41,6 +42,7 @@ interface ArtifactsPrismaClient {
 export class ArtifactsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly projectWorkspacePermissions: ProjectWorkspacePermissionService,
     private readonly signedUrlService: SignedUrlService
   ) {}
 
@@ -57,12 +59,7 @@ export class ArtifactsService {
     currentUser: CurrentUserPayload
   ): Promise<ArtifactPreviewDto> {
     const artifact = await this.loadArtifact(artifactId, currentUser)
-    const visibility = artifact.visibility as ArtifactVisibility
-    const signedDownloadAvailable = this.canIssueSignedUrl(
-      visibility,
-      currentUser
-    )
-    return mapArtifactToPreviewDto(artifact, { signedDownloadAvailable })
+    return mapArtifactToPreviewDto(artifact, { signedDownloadAvailable: true })
   }
 
   async issueSignedDownloadUrl(
@@ -76,11 +73,13 @@ export class ArtifactsService {
     const issued = await this.signedUrlService.issueDownloadUrl(
       {
         artifactId: artifact.id,
+        artifactKind: artifact.kind,
         bucket: artifact.bucket,
         filenameHint,
         objectKey: artifact.objectKey,
         organizationId: artifact.organizationId,
         projectId: artifact.projectId,
+        sha256: artifact.sha256 ?? undefined,
         visibility
       },
       currentUser
@@ -104,59 +103,51 @@ export class ArtifactsService {
     })
     if (!artifact) throw new NotFoundException("Artifact not found")
 
-    await this.assertProjectMembership(artifact.projectId, currentUser)
-    this.assertVisibilityAllowed(
-      artifact.visibility as ArtifactVisibility,
-      currentUser
-    )
+    await this.assertArtifactAccess(artifact, currentUser)
     return artifact
   }
 
-  private async assertProjectMembership(
-    projectId: string,
+  private async assertArtifactAccess(
+    artifact: ArtifactRecordLike,
     currentUser: CurrentUserPayload
   ): Promise<void> {
-    if (currentUser.role === GlobalRole.ADMIN) return
-
-    const memberships = await this.db.membership.findMany({
-      where: { projectId, userId: currentUser.id }
+    const projectMemberships = await this.db.membership.findMany({
+      where: { projectId: artifact.projectId, userId: currentUser.id }
     })
-    if (memberships.length === 0) throw new ForbiddenException("Forbidden")
-  }
+    const orgMemberships = await this.db.membership.findMany({
+      where: {
+        organizationId: artifact.organizationId,
+        projectId: null,
+        userId: currentUser.id
+      }
+    })
+    const access = this.projectWorkspacePermissions.computeEffectiveAccess(
+      [...projectMemberships, ...orgMemberships],
+      artifact.projectId
+    )
 
-  private assertVisibilityAllowed(
-    visibility: ArtifactVisibility,
-    currentUser: CurrentUserPayload
-  ): void {
     if (
-      visibility === "SYSTEM_INTERNAL" &&
-      currentUser.role !== GlobalRole.ADMIN
-    ) {
-      throw new ForbiddenException("Forbidden")
-    }
-    if (
-      visibility === "PRIVACY_RESTRICTED" &&
-      currentUser.role !== GlobalRole.ADMIN &&
-      currentUser.role !== GlobalRole.RISK_OFFICER
-    ) {
-      throw new ForbiddenException("Forbidden")
-    }
-  }
-
-  private canIssueSignedUrl(
-    visibility: ArtifactVisibility,
-    currentUser: CurrentUserPayload
-  ): boolean {
-    if (visibility === "SYSTEM_INTERNAL") {
-      return currentUser.role === GlobalRole.ADMIN
-    }
-    if (visibility === "PRIVACY_RESTRICTED") {
-      return (
-        currentUser.role === GlobalRole.ADMIN ||
-        currentUser.role === GlobalRole.RISK_OFFICER
+      !this.projectWorkspacePermissions.hasPermission(
+        access,
+        ProjectWorkspacePermission.PROJECT_VIEW
       )
+    ) {
+      throw new ForbiddenException("Forbidden")
     }
-    return true
+
+    const visibility = artifact.visibility as ArtifactVisibility
+    if (visibility === "SYSTEM_INTERNAL") {
+      throw new ForbiddenException("Forbidden")
+    }
+    if (
+      (visibility === "RESTRICTED" || visibility === "PRIVACY_RESTRICTED") &&
+      !this.projectWorkspacePermissions.hasPermission(
+        access,
+        ProjectWorkspacePermission.ARTIFACT_READ_RESTRICTED
+      )
+    ) {
+      throw new ForbiddenException("Forbidden")
+    }
   }
 
   private get db(): ArtifactsPrismaClient {
