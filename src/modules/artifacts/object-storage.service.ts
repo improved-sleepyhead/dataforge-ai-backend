@@ -9,14 +9,32 @@ export interface SignedDownloadUrlInput {
   objectKey: string
 }
 
+export interface SignedUploadUrlInput {
+  bucket: string
+  expectedContentType?: string
+  expectedSizeBytes?: bigint | number
+  expiresInSeconds: number
+  objectKey: string
+}
+
 export interface SignedDownloadUrlResult {
   expiresAtIso: string
   expiresInSeconds: number
   url: string
 }
 
+export interface SignedUploadUrlResult {
+  expiresAtIso: string
+  expiresInSeconds: number
+  method: "PUT"
+  url: string
+}
+
 export interface S3LikeClient {
-  getSignedUrlPromise(operation: "getObject", params: object): Promise<string>
+  getSignedUrlPromise(
+    operation: "getObject" | "putObject",
+    params: object
+  ): Promise<string>
 }
 
 export const OBJECT_STORAGE_S3_CLIENT = Symbol("OBJECT_STORAGE_S3_CLIENT")
@@ -54,6 +72,41 @@ export class ObjectStorageService {
     return {
       expiresAtIso,
       expiresInSeconds: input.expiresInSeconds,
+      url
+    }
+  }
+
+  async getSignedUploadUrl(
+    input: SignedUploadUrlInput
+  ): Promise<SignedUploadUrlResult> {
+    const params: Record<string, unknown> = {
+      Bucket: input.bucket,
+      Expires: input.expiresInSeconds,
+      Key: input.objectKey
+    }
+    if (input.expectedContentType) {
+      params.ContentType = input.expectedContentType
+    }
+    if (input.expectedSizeBytes !== undefined) {
+      const length =
+        typeof input.expectedSizeBytes === "bigint"
+          ? Number(input.expectedSizeBytes)
+          : input.expectedSizeBytes
+      // S3 SDK v2 only signs ContentLength when it's a finite Number.
+      if (Number.isFinite(length)) {
+        params.ContentLength = length
+      }
+    }
+
+    const url = await this.s3.getSignedUrlPromise("putObject", params)
+    const expiresAtIso = new Date(
+      Date.now() + input.expiresInSeconds * 1000
+    ).toISOString()
+
+    return {
+      expiresAtIso,
+      expiresInSeconds: input.expiresInSeconds,
+      method: "PUT",
       url
     }
   }
