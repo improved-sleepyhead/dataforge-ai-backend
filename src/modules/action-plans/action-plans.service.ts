@@ -16,6 +16,7 @@ import type {
 } from "../../prisma/prisma.service"
 import { PrismaService } from "../../prisma/prisma.service"
 import { ArtifactScopeValidator } from "../artifacts/artifact-scope.validator"
+import { ObjectStorageService } from "../artifacts/object-storage.service"
 import { DatasetVersionState } from "../datasets/dataset-version-state-machine"
 import { DatasetWorkflowPermissionService } from "../datasets/policies/dataset-workflow-permission.service"
 import { ProjectWorkspacePermission } from "../projects/policies/permissions.constants"
@@ -136,6 +137,7 @@ interface ActionPlansPrismaClient {
 export class ActionPlansService {
   constructor(
     private readonly artifactScopeValidator: ArtifactScopeValidator,
+    private readonly objectStorageService: ObjectStorageService,
     private readonly policy: ActionPlanPolicyService,
     private readonly prisma: PrismaService,
     private readonly projectWorkspacePermissions: ProjectWorkspacePermissionService,
@@ -388,7 +390,7 @@ export class ActionPlansService {
       version: DatasetVersionRecord
     }
   ): Promise<ActionPlanArtifactRow> {
-    const bucket = process.env.OBJECT_STORAGE_BUCKET ?? "dataforgeai-artifacts"
+    const bucket = this.objectStorageService.getDefaultBucket()
     const prefix = this.artifactScopeValidator.buildVersionScopedPrefix({
       datasetId: input.dataset.id,
       datasetVersionId: input.version.id,

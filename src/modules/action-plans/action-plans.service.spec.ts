@@ -376,10 +376,12 @@ function setUp(
     projectPermissions
   )
   const policy = new ActionPlanPolicyService()
+  const objectStorage = { getDefaultBucket: () => BUCKET }
   const service = new ActionPlansService(
     new ArtifactScopeValidator(),
+    objectStorage as ConstructorParameters<typeof ActionPlansService>[1],
     policy,
-    prisma as ConstructorParameters<typeof ActionPlansService>[2],
+    prisma as ConstructorParameters<typeof ActionPlansService>[3],
     projectPermissions,
     workflowPermissions
   )
