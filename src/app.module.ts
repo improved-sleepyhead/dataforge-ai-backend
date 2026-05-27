@@ -8,6 +8,7 @@ import { ArtifactsModule } from "./modules/artifacts/artifacts.module"
 import { DatasetsModule } from "./modules/datasets/datasets.module"
 import { OrganizationsModule } from "./modules/organizations/organizations.module"
 import { ProjectsModule } from "./modules/projects/projects.module"
+import { UploadSessionsModule } from "./modules/upload-sessions/upload-sessions.module"
 import { UserModule } from "./modules/user/user.module"
 
 @Module({
@@ -22,7 +23,8 @@ import { UserModule } from "./modules/user/user.module"
     OrganizationsModule,
     ProjectsModule,
     DatasetsModule,
-    ArtifactsModule
+    ArtifactsModule,
+    UploadSessionsModule
   ]
 })
 export class AppModule {}
