@@ -4,7 +4,6 @@ import {
   NotFoundException
 } from "@nestjs/common"
 
-import { GlobalRole } from "src/common/constants/roles.constants"
 import type { CurrentUserPayload } from "src/common/types/current-user.type"
 import type {
   DatasetRecord,
@@ -15,6 +14,8 @@ import type {
   ProjectRecord
 } from "../../prisma/prisma.service"
 import { PrismaService } from "../../prisma/prisma.service"
+import { ProjectWorkspacePermission } from "../projects/policies/permissions.constants"
+import { ProjectWorkspacePermissionService } from "../projects/policies/project-workspace-permission.service"
 import { DatasetVersionState } from "./dataset-version-state-machine"
 import { mapDatasetToDto, mapDatasetVersionToDto } from "./dataset.mapper"
 import { CreateDatasetDto } from "./dto/create-dataset.dto"
@@ -47,7 +48,11 @@ interface DatasetsPrismaClient {
   }
   membership: {
     findMany(args: {
-      where: { projectId: string; userId: string }
+      where: {
+        organizationId?: string
+        projectId?: null | string
+        userId: string
+      }
     }): Promise<MembershipRecord[]>
   }
   project: {
@@ -59,7 +64,8 @@ interface DatasetsPrismaClient {
 export class DatasetsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly datasetVersionPolicy: DatasetVersionPolicyService
+    private readonly datasetVersionPolicy: DatasetVersionPolicyService,
+    private readonly projectWorkspacePermissions: ProjectWorkspacePermissionService
   ) {}
 
   async create(
@@ -72,7 +78,11 @@ export class DatasetsService {
     })
     if (!project) throw new NotFoundException("Project not found")
 
-    await this.ensureProjectMembership(projectId, currentUser)
+    await this.ensureProjectPermission(
+      project,
+      currentUser,
+      ProjectWorkspacePermission.DATASET_CREATE
+    )
 
     const dataset = await this.db.dataset.create({
       data: {
@@ -115,8 +125,15 @@ export class DatasetsService {
     projectId: string,
     currentUser: CurrentUserPayload
   ): Promise<DatasetDto[]> {
-    await this.ensureProjectExists(projectId)
-    await this.ensureProjectMembership(projectId, currentUser)
+    const project = await this.db.project.findUnique({
+      where: { id: projectId }
+    })
+    if (!project) throw new NotFoundException("Project not found")
+    await this.ensureProjectPermission(
+      project,
+      currentUser,
+      ProjectWorkspacePermission.PROJECT_VIEW
+    )
 
     const datasets = await this.db.dataset.findMany({
       orderBy: { createdAt: "desc" },
@@ -135,7 +152,15 @@ export class DatasetsService {
     })
     if (!dataset) throw new NotFoundException("Dataset not found")
 
-    await this.ensureProjectMembership(dataset.projectId, currentUser)
+    const project = await this.db.project.findUnique({
+      where: { id: dataset.projectId }
+    })
+    if (!project) throw new NotFoundException("Project not found")
+    await this.ensureProjectPermission(
+      project,
+      currentUser,
+      ProjectWorkspacePermission.PROJECT_VIEW
+    )
 
     return mapDatasetToDto(dataset)
   }
@@ -149,7 +174,15 @@ export class DatasetsService {
     })
     if (!dataset) throw new NotFoundException("Dataset not found")
 
-    await this.ensureProjectMembership(dataset.projectId, currentUser)
+    const project = await this.db.project.findUnique({
+      where: { id: dataset.projectId }
+    })
+    if (!project) throw new NotFoundException("Project not found")
+    await this.ensureProjectPermission(
+      project,
+      currentUser,
+      ProjectWorkspacePermission.PROJECT_VIEW
+    )
 
     const versions = await this.db.datasetVersion.findMany({
       orderBy: { createdAt: "desc" },
@@ -179,26 +212,33 @@ export class DatasetsService {
     return mapDatasetVersionToDto(version)
   }
 
-  private async ensureProjectExists(projectId: string): Promise<void> {
-    const project = await this.db.project.findUnique({
-      where: { id: projectId }
-    })
-    if (!project) throw new NotFoundException("Project not found")
-  }
-
-  private async ensureProjectMembership(
-    projectId: string,
-    currentUser: CurrentUserPayload
+  private async ensureProjectPermission(
+    project: ProjectRecord,
+    currentUser: CurrentUserPayload,
+    permission: Parameters<
+      ProjectWorkspacePermissionService["hasPermission"]
+    >[1]
   ): Promise<void> {
-    if (currentUser.role === GlobalRole.ADMIN) return
-
     const memberships = await this.db.membership.findMany({
       where: {
-        projectId,
+        projectId: project.id,
         userId: currentUser.id
       }
     })
-    if (memberships.length === 0) throw new ForbiddenException("Forbidden")
+    const orgMemberships = await this.db.membership.findMany({
+      where: {
+        organizationId: project.organizationId,
+        projectId: null,
+        userId: currentUser.id
+      }
+    })
+    const access = this.projectWorkspacePermissions.computeEffectiveAccess(
+      [...memberships, ...orgMemberships],
+      project.id
+    )
+    if (!this.projectWorkspacePermissions.hasPermission(access, permission)) {
+      throw new ForbiddenException("Forbidden")
+    }
   }
 
   private get db(): DatasetsPrismaClient {
