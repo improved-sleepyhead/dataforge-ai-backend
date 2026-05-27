@@ -80,6 +80,24 @@ enum UploadSessionStatus {
   EXPIRED
 }
 
+enum PlatformJobType {
+  ANALYZE_ONLY
+  PREVIEW_ACTION_PLAN
+  APPLY_SELECTED_ACTIONS
+  EXPORT_DATASET
+  IMPORT_REVIEW_RESULTS
+  SYNC_CAPABILITIES
+}
+
+enum PlatformJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+  CANCELLING
+}
+
 model User {
   id              String       @id @default(cuid())
   email           String       @unique
@@ -91,6 +109,7 @@ model User {
   datasetsCreated Dataset[]    @relation("DatasetCreatedBy")
   datasetVersionsCreated DatasetVersion[] @relation("DatasetVersionCreatedBy")
   uploadSessionsRequested UploadSession[] @relation("UploadSessionRequestedBy")
+  platformJobsRequested  PlatformJob[]    @relation("PlatformJobRequestedBy")
   auditEvents     AuditEvent[] @relation("AuditActor")
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
@@ -106,6 +125,7 @@ model Organization {
   memberships Membership[]
   projects    Project[]
   auditEvents AuditEvent[]
+  platformJobs PlatformJob[]
   createdAt   DateTime     @default(now()) @db.Timestamptz
   updatedAt   DateTime     @updatedAt @db.Timestamptz
 
@@ -146,6 +166,7 @@ model Project {
   datasets        Dataset[]
   memberships     Membership[]
   auditEvents     AuditEvent[]
+  platformJobs    PlatformJob[]
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
 
@@ -172,6 +193,7 @@ model Dataset {
   createdByUser   User             @relation("DatasetCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   versions        DatasetVersion[]
   uploadSessions  UploadSession[]
+  platformJobs    PlatformJob[]
   createdAt       DateTime         @default(now()) @db.Timestamptz
   updatedAt       DateTime         @updatedAt @db.Timestamptz
 
@@ -200,7 +222,9 @@ model DatasetVersion {
   parentVersion         DatasetVersion?     @relation("DatasetVersionParent", fields: [parentVersionId], references: [id], onDelete: Restrict)
   childVersions         DatasetVersion[]    @relation("DatasetVersionParent")
   createdByUser         User                @relation("DatasetVersionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdByJob          PlatformJob?        @relation("DatasetVersionCreatedByJob", fields: [createdByJobId], references: [id], onDelete: SetNull)
   artifacts             Artifact[]
+  platformJobs          PlatformJob[]       @relation("PlatformJobDatasetVersion")
   createdAt             DateTime            @default(now()) @db.Timestamptz
   updatedAt             DateTime            @updatedAt @db.Timestamptz
 
@@ -231,6 +255,7 @@ model Artifact {
   isImmutable       Boolean             @default(true)
   metadata          Json?
   datasetVersion    DatasetVersion?     @relation(fields: [datasetVersionId], references: [id], onDelete: SetNull)
+  platformJob       PlatformJob?        @relation("PlatformJobArtifacts", fields: [platformJobId], references: [id], onDelete: SetNull)
   completingSession UploadSession?      @relation("UploadSessionCompletedArtifact")
   createdAt         DateTime            @default(now()) @db.Timestamptz
 
@@ -290,4 +315,66 @@ model AuditEvent {
   @@index([actorUserId, createdAt])
   @@index([eventType, createdAt])
   @@map("audit_events")
+}
+
+model PlatformJob {
+  id                    String            @id @default(cuid())
+  organizationId        String
+  projectId             String
+  datasetId             String?
+  datasetVersionId      String?
+  actionPlanId          String?
+  jobType               PlatformJobType
+  status                PlatformJobStatus @default(QUEUED)
+  stage                 String?
+  progress              Int?
+  stepIndex             Int?
+  stepCount             Int?
+  requestedByUserId     String
+  idempotencyKey        String?
+  computeRunId          String?
+  requestPayloadSummary Json?
+  errorCode             String?
+  errorMessage          String?
+  retryable             Boolean?
+  organization          Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project               Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dataset               Dataset?          @relation(fields: [datasetId], references: [id], onDelete: SetNull)
+  datasetVersion        DatasetVersion?   @relation("PlatformJobDatasetVersion", fields: [datasetVersionId], references: [id], onDelete: SetNull)
+  requestedByUser       User              @relation("PlatformJobRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  artifacts             Artifact[]        @relation("PlatformJobArtifacts")
+  events                JobEvent[]
+  createdDatasetVersions DatasetVersion[] @relation("DatasetVersionCreatedByJob")
+  createdAt             DateTime          @default(now()) @db.Timestamptz
+  startedAt             DateTime?         @db.Timestamptz
+  finishedAt            DateTime?         @db.Timestamptz
+  updatedAt             DateTime          @updatedAt @db.Timestamptz
+
+  @@unique([projectId, idempotencyKey])
+  @@index([projectId, status, createdAt])
+  @@index([projectId, createdAt])
+  @@index([datasetVersionId, createdAt])
+  @@index([status, createdAt])
+  @@index([requestedByUserId, createdAt])
+  @@index([computeRunId])
+  @@map("platform_jobs")
+}
+
+model JobEvent {
+  id            String      @id @default(cuid())
+  platformJobId String
+  stage         String
+  status        String
+  progress      Int?
+  stepIndex     Int?
+  stepCount     Int?
+  message       String?
+  artifactIds   String[]    @default([])
+  payload       Json?
+  platformJob   PlatformJob @relation(fields: [platformJobId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now()) @db.Timestamptz
+
+  @@index([platformJobId, createdAt])
+  @@index([platformJobId, status, createdAt])
+  @@map("job_events")
 }
