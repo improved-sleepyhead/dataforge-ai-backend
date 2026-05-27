@@ -191,6 +191,34 @@ export interface JobEventRecord extends JobEventWriteData, TimestampedRecord {
   id: string
 }
 
+export interface ActionPlanRecordWriteData extends Record<string, unknown> {
+  actionPlanArtifactId: string
+  approvalRequestId?: null | string
+  configHash: string
+  createdByUserId: string
+  datasetId: string
+  decisionReportArtifactId?: null | string
+  methodOverrides?: null | unknown[]
+  policyVersion: string
+  projectId: string
+  requiredApproverRole?: null | string
+  requiresApproval: boolean
+  riskSummary?: null | Record<string, unknown>
+  selectedRecommendationIds: string[]
+  sourceDatasetVersionId: string
+  status?: string
+  targetDatasetVersionId?: null | string
+  targetVersionName?: null | string
+  validationGates?: null | Record<string, unknown>
+}
+
+export interface ActionPlanRecordRecord
+  extends ActionPlanRecordWriteData,
+    TimestampedRecord {
+  id: string
+  status: string
+}
+
 interface PrismaLifecycle {
   $connect(): Promise<void>
   $disconnect(): Promise<void>

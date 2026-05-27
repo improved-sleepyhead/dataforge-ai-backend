@@ -98,6 +98,18 @@ enum PlatformJobStatus {
   CANCELLING
 }
 
+enum ActionPlanStatus {
+  DRAFT
+  REQUIRES_APPROVAL
+  APPROVED
+  RUNNING
+  MATERIALIZED
+  REJECTED
+  FAILED
+  CANCELLED
+  SUPERSEDED
+}
+
 model User {
   id              String       @id @default(cuid())
   email           String       @unique
@@ -110,6 +122,7 @@ model User {
   datasetVersionsCreated DatasetVersion[] @relation("DatasetVersionCreatedBy")
   uploadSessionsRequested UploadSession[] @relation("UploadSessionRequestedBy")
   platformJobsRequested  PlatformJob[]    @relation("PlatformJobRequestedBy")
+  actionPlansCreated      ActionPlanRecord[] @relation("ActionPlanCreatedBy")
   auditEvents     AuditEvent[] @relation("AuditActor")
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
@@ -167,6 +180,7 @@ model Project {
   memberships     Membership[]
   auditEvents     AuditEvent[]
   platformJobs    PlatformJob[]
+  actionPlans     ActionPlanRecord[]
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
 
@@ -194,6 +208,7 @@ model Dataset {
   versions        DatasetVersion[]
   uploadSessions  UploadSession[]
   platformJobs    PlatformJob[]
+  actionPlans     ActionPlanRecord[]
   createdAt       DateTime         @default(now()) @db.Timestamptz
   updatedAt       DateTime         @updatedAt @db.Timestamptz
 
@@ -225,6 +240,8 @@ model DatasetVersion {
   createdByJob          PlatformJob?        @relation("DatasetVersionCreatedByJob", fields: [createdByJobId], references: [id], onDelete: SetNull)
   artifacts             Artifact[]
   platformJobs          PlatformJob[]       @relation("PlatformJobDatasetVersion")
+  sourceActionPlans     ActionPlanRecord[]  @relation("ActionPlanSourceVersion")
+  targetActionPlans     ActionPlanRecord[]  @relation("ActionPlanTargetVersion")
   createdAt             DateTime            @default(now()) @db.Timestamptz
   updatedAt             DateTime            @updatedAt @db.Timestamptz
 
@@ -257,6 +274,8 @@ model Artifact {
   datasetVersion    DatasetVersion?     @relation(fields: [datasetVersionId], references: [id], onDelete: SetNull)
   platformJob       PlatformJob?        @relation("PlatformJobArtifacts", fields: [platformJobId], references: [id], onDelete: SetNull)
   completingSession UploadSession?      @relation("UploadSessionCompletedArtifact")
+  actionPlanOf      ActionPlanRecord[]  @relation("ActionPlanArtifact")
+  decisionReportOf  ActionPlanRecord[]  @relation("ActionPlanDecisionReport")
   createdAt         DateTime            @default(now()) @db.Timestamptz
 
   @@unique([bucket, objectKey])
@@ -377,4 +396,42 @@ model JobEvent {
   @@index([platformJobId, createdAt])
   @@index([platformJobId, status, createdAt])
   @@map("job_events")
+}
+
+model ActionPlanRecord {
+  id                        String           @id @default(cuid())
+  projectId                 String
+  datasetId                 String
+  sourceDatasetVersionId    String
+  targetDatasetVersionId    String?
+  decisionReportArtifactId  String?
+  actionPlanArtifactId      String
+  selectedRecommendationIds Json
+  methodOverrides           Json?
+  status                    ActionPlanStatus @default(DRAFT)
+  requiresApproval          Boolean          @default(false)
+  requiredApproverRole      String?
+  approvalRequestId         String?
+  policyVersion             String
+  configHash                String
+  riskSummary               Json?
+  validationGates           Json?
+  targetVersionName         String?
+  createdByUserId           String
+  project                   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dataset                   Dataset          @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  sourceVersion             DatasetVersion   @relation("ActionPlanSourceVersion", fields: [sourceDatasetVersionId], references: [id], onDelete: Restrict)
+  targetVersion             DatasetVersion?  @relation("ActionPlanTargetVersion", fields: [targetDatasetVersionId], references: [id], onDelete: SetNull)
+  actionPlanArtifact        Artifact         @relation("ActionPlanArtifact", fields: [actionPlanArtifactId], references: [id], onDelete: Restrict)
+  decisionReportArtifact    Artifact?        @relation("ActionPlanDecisionReport", fields: [decisionReportArtifactId], references: [id], onDelete: SetNull)
+  createdByUser             User             @relation("ActionPlanCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt                 DateTime         @default(now()) @db.Timestamptz
+  updatedAt                 DateTime         @updatedAt @db.Timestamptz
+
+  @@index([projectId, status, createdAt])
+  @@index([sourceDatasetVersionId, createdAt])
+  @@index([datasetId, createdAt])
+  @@index([approvalRequestId])
+  @@index([configHash])
+  @@map("action_plan_records")
 }
