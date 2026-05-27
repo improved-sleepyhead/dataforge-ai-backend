@@ -45,7 +45,8 @@ interface ArtifactRow {
 
 interface PrismaStub {
   $transaction: jest.Mock
-  artifact: { create: jest.Mock; findUnique: jest.Mock }
+  artifact: { create: jest.Mock; findMany: jest.Mock; findUnique: jest.Mock }
+  datasetVersion: { findUnique: jest.Mock; update: jest.Mock }
   jobEvent: { create: jest.Mock }
   platformJob: { findUnique: jest.Mock; update: jest.Mock }
 }
@@ -75,11 +76,14 @@ function makeService(): {
   events: JobEventRecord[]
   jobs: Map<string, PlatformJobRecord>
   prisma: PrismaStub
+  versions: Map<string, { id: string; state: string }>
   service: JobBridgeIngestService
 } {
   const artifacts = new Map<string, ArtifactRow>()
   const events: JobEventRecord[] = []
   const jobs = new Map<string, PlatformJobRecord>()
+  const versions = new Map<string, { id: string; state: string }>()
+  versions.set(VERSION_ID, { id: VERSION_ID, state: "RAW" })
 
   const prisma: PrismaStub = {
     $transaction: jest.fn(<T>(fn: (tx: PrismaStub) => Promise<T>) =>
@@ -106,6 +110,33 @@ function makeService(): {
               a.objectKey === where.bucket_objectKey.objectKey
           )
           return Promise.resolve(found ?? null)
+        }
+      ),
+      findMany: jest.fn(({ where }: { where: { platformJobId: string } }) =>
+        Promise.resolve(
+          [...artifacts.values()].filter(
+            artifact => artifact.platformJobId === where.platformJobId
+          )
+        )
+      )
+    },
+    datasetVersion: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(versions.get(where.id) ?? null)
+      ),
+      update: jest.fn(
+        ({
+          data,
+          where
+        }: {
+          data: { state: string }
+          where: { id: string }
+        }) => {
+          const version = versions.get(where.id)
+          if (!version) throw new Error(`version ${where.id} not found`)
+          const updated = { ...version, ...data }
+          versions.set(where.id, updated)
+          return Promise.resolve(updated)
         }
       )
     },
@@ -162,7 +193,7 @@ function makeService(): {
     prisma as unknown as ConstructorParameters<typeof JobBridgeIngestService>[2]
   )
 
-  return { artifacts, events, jobs, prisma, service }
+  return { artifacts, events, jobs, prisma, service, versions }
 }
 
 describe("JobBridgeIngestService", () => {
@@ -378,6 +409,84 @@ describe("JobBridgeIngestService", () => {
         status: PlatformJobStatus.QUEUED
       })
     ).rejects.toBeInstanceOf(NotFoundException)
+  })
+
+  it("keeps progress monotonic for unknown or lower-progress events", async () => {
+    const { jobs, service } = makeService()
+    jobs.set(
+      JOB_ID,
+      buildJob({
+        progress: 45,
+        stage: "TABULAR_PROFILE_COMPLETED",
+        status: PlatformJobStatus.RUNNING
+      })
+    )
+
+    await service.ingest({
+      platformJobId: JOB_ID,
+      stage: "PLUGIN_HEARTBEAT",
+      status: PlatformJobStatus.RUNNING
+    })
+    expect(jobs.get(JOB_ID)?.progress).toBe(45)
+
+    await service.ingest({
+      platformJobId: JOB_ID,
+      progress: 20,
+      stage: "DECISION_REPORT_CREATED",
+      status: PlatformJobStatus.RUNNING
+    })
+    expect(jobs.get(JOB_ID)?.progress).toBe(45)
+  })
+
+  it("redacts sensitive bridge event messages before persistence", async () => {
+    const { events, jobs, service } = makeService()
+    jobs.set(JOB_ID, buildJob({ status: PlatformJobStatus.RUNNING }))
+
+    await service.ingest({
+      message:
+        "rawText=user@example.test https://signed.example/download?token=secret",
+      platformJobId: JOB_ID,
+      stage: "REVIEW_QUEUE_CREATED",
+      status: PlatformJobStatus.RUNNING
+    })
+
+    expect(events[0].message).toBe("Redacted job event message.")
+  })
+
+  it("does not mark RAW DatasetVersion PROFILED when analyze completes without required artifacts", async () => {
+    const { jobs, service, versions } = makeService()
+    jobs.set(JOB_ID, buildJob({ status: PlatformJobStatus.RUNNING }))
+
+    await service.ingest({
+      platformJobId: JOB_ID,
+      stage: "ANALYZE_COMPLETED",
+      status: PlatformJobStatus.COMPLETED
+    })
+
+    expect(versions.get(VERSION_ID)?.state).toBe("RAW")
+  })
+
+  it("marks RAW DatasetVersion PROFILED after analyze completes with report and manifest artifacts", async () => {
+    const { jobs, service, versions } = makeService()
+    jobs.set(JOB_ID, buildJob({ status: PlatformJobStatus.RUNNING }))
+
+    await service.ingest({
+      artifacts: [
+        {
+          kind: "RAW_MANIFEST",
+          uri: `s3://${BUCKET}/${VERSION_PREFIX}/manifest.jsonl`
+        },
+        {
+          kind: "DECISION_REPORT",
+          uri: `s3://${BUCKET}/${VERSION_PREFIX}/decision_report.json`
+        }
+      ],
+      platformJobId: JOB_ID,
+      stage: "ANALYZE_COMPLETED",
+      status: PlatformJobStatus.COMPLETED
+    })
+
+    expect(versions.get(VERSION_ID)?.state).toBe("PROFILED")
   })
 
   it("idempotent re-registration returns existing artifact id", async () => {

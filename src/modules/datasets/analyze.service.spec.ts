@@ -194,14 +194,29 @@ function makePrismaStub(state: ReturnType<typeof buildState>) {
         ({
           where
         }: {
-          where: { datasetVersionId: string; kind: { in: string[] } }
+          where: {
+            datasetVersionId?: string
+            kind?: { in: string[] }
+            platformJobId?: string
+          }
         }) =>
           Promise.resolve(
-            state.artifacts.filter(
-              a =>
-                a.datasetVersionId === where.datasetVersionId &&
-                where.kind.in.includes(a.kind)
-            )
+            state.artifacts.filter(a => {
+              if (
+                where.datasetVersionId !== undefined &&
+                a.datasetVersionId !== where.datasetVersionId
+              ) {
+                return false
+              }
+              if (
+                where.platformJobId !== undefined &&
+                a.platformJobId !== where.platformJobId
+              ) {
+                return false
+              }
+              if (where.kind && !where.kind.in.includes(a.kind)) return false
+              return true
+            })
           )
       ),
       findUnique: jest.fn(() => Promise.resolve(null))
@@ -612,6 +627,16 @@ describe("AnalyzeService", () => {
       // Final ANALYZE_COMPLETED with COMPLETED status snaps to 100 and
       // moves the source RAW DatasetVersion to PROFILED.
       const final = await bridge.ingest({
+        artifacts: [
+          {
+            kind: "RAW_MANIFEST",
+            uri: "s3://dataforgeai-artifacts/orgs/org_1/projects/project_1/datasets/dataset_1/versions/dv_1/manifest.jsonl"
+          },
+          {
+            kind: "DECISION_REPORT",
+            uri: "s3://dataforgeai-artifacts/orgs/org_1/projects/project_1/datasets/dataset_1/versions/dv_1/decision_report.json"
+          }
+        ],
         platformJobId: dispatch.jobId,
         stage: "ANALYZE_COMPLETED",
         status: PlatformJobStatus.COMPLETED

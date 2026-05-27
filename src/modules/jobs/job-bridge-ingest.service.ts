@@ -25,6 +25,7 @@ import {
   PlatformJobStatus,
   TERMINAL_PLATFORM_JOB_STATUSES
 } from "./job-state-machine"
+import { sanitizeJobEventMessage } from "./job-event-redaction"
 import { deriveJobProgressView } from "./job-progress.mapper"
 
 export interface BridgeArtifactInput {
@@ -84,6 +85,9 @@ interface BridgePrismaClient {
     findUnique(args: {
       where: { bucket_objectKey: { bucket: string; objectKey: string } }
     }): Promise<ArtifactRecordLike | null>
+    findMany(args: {
+      where: { platformJobId: string }
+    }): Promise<ArtifactRecordLike[]>
   }
   datasetVersion: {
     findUnique(args: {
@@ -216,7 +220,7 @@ export class JobBridgeIngestService {
       const event = await tx.jobEvent.create({
         data: {
           artifactIds: registeredArtifactIds,
-          message: input.message ?? null,
+          message: sanitizeJobEventMessage(input.message),
           payload: redactBridgePayload(input),
           platformJobId: job.id,
           progress: input.progress ?? null,
@@ -239,7 +243,7 @@ export class JobBridgeIngestService {
           status: nextStatus
         })
         const updateData: Record<string, unknown> = {
-          progress: view.progress,
+          progress: Math.max(job.progress ?? 0, view.progress),
           stage: input.stage,
           status: nextStatus,
           stepCount: view.stepCount ?? null,
@@ -276,7 +280,14 @@ export class JobBridgeIngestService {
         const version = await tx.datasetVersion.findUnique({
           where: { id: job.datasetVersionId }
         })
-        if (version && version.state === "RAW") {
+        const jobArtifacts = await tx.artifact.findMany({
+          where: { platformJobId: job.id }
+        })
+        if (
+          version &&
+          version.state === "RAW" &&
+          hasMinimumAnalyzeArtifacts(jobArtifacts)
+        ) {
           await tx.datasetVersion.update({
             data: { state: "PROFILED" },
             where: { id: job.datasetVersionId }
@@ -431,4 +442,23 @@ function redactBridgePayload(
   }
   if (Object.keys(payload).length === 0) return null
   return payload
+}
+
+const ANALYZE_REPORT_KINDS: ReadonlySet<string> = new Set([
+  "DATAFORGE_REPORT",
+  "DECISION_REPORT"
+])
+const ANALYZE_MANIFEST_KINDS: ReadonlySet<string> = new Set([
+  "RAW_MANIFEST",
+  "VALIDATED_MANIFEST"
+])
+
+function hasMinimumAnalyzeArtifacts(
+  artifacts: readonly { kind: string }[]
+): boolean {
+  const kinds = new Set(artifacts.map(artifact => artifact.kind))
+  return (
+    [...ANALYZE_REPORT_KINDS].some(kind => kinds.has(kind)) &&
+    [...ANALYZE_MANIFEST_KINDS].some(kind => kinds.has(kind))
+  )
 }

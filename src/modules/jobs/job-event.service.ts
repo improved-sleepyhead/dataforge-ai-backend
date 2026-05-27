@@ -6,6 +6,7 @@ import type {
   PlatformJobRecord
 } from "../../prisma/prisma.service"
 import { PrismaService } from "../../prisma/prisma.service"
+import { sanitizeJobEventMessage } from "./job-event-redaction"
 import { deriveJobProgressView } from "./job-progress.mapper"
 import {
   applyPlatformJobTransition,
@@ -135,7 +136,7 @@ export class JobEventService {
       const event = await tx.jobEvent.create({
         data: {
           artifactIds: [...(input.artifactIds ?? [])],
-          message: input.message ?? null,
+          message: sanitizeJobEventMessage(input.message),
           payload: input.payload ?? null,
           platformJobId: job.id,
           progress: input.progress ?? null,
@@ -160,7 +161,7 @@ export class JobEventService {
         })
         updateData.status = nextStatus
         updateData.stage = input.stage
-        updateData.progress = view.progress
+        updateData.progress = Math.max(job.progress ?? 0, view.progress)
         updateData.stepIndex = view.stepIndex ?? null
         updateData.stepCount = view.stepCount ?? null
         if (
