@@ -18,6 +18,14 @@ export interface ArtifactScopeContext {
   datasetId?: string
   datasetVersionId?: string
   platformJobId?: string
+  /**
+   * Optional upload-session scope used by the direct-to-object-storage upload
+   * flow. Object keys live under
+   * `orgs/{org}/projects/{proj}/datasets/{ds}/uploads/{sessionId}/...`
+   * until the upload completes and the file is registered as an Artifact
+   * inside a `versions/{versionId}` namespace.
+   */
+  uploadSessionId?: string
 }
 
 export interface ArtifactScopeInput {
@@ -94,6 +102,24 @@ export class ArtifactScopeValidator {
       context.projectId,
       "jobs",
       context.platformJobId
+    ].join("/")
+  }
+
+  buildUploadSessionScopedPrefix(context: {
+    organizationId: string
+    projectId: string
+    datasetId: string
+    uploadSessionId: string
+  }): string {
+    return [
+      "orgs",
+      context.organizationId,
+      "projects",
+      context.projectId,
+      "datasets",
+      context.datasetId,
+      "uploads",
+      context.uploadSessionId
     ].join("/")
   }
 
@@ -175,6 +201,16 @@ export class ArtifactScopeValidator {
           organizationId: context.organizationId,
           platformJobId: context.platformJobId,
           projectId: context.projectId
+        })
+      )
+    }
+    if (context.uploadSessionId && context.datasetId) {
+      prefixes.push(
+        this.buildUploadSessionScopedPrefix({
+          datasetId: context.datasetId,
+          organizationId: context.organizationId,
+          projectId: context.projectId,
+          uploadSessionId: context.uploadSessionId
         })
       )
     }
