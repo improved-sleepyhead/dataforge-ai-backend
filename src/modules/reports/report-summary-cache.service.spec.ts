@@ -44,14 +44,22 @@ describe("ReportSummaryCacheService", () => {
           breakdown: {
             duplicates: 12,
             personalEmail: "user@example.com"
-          }
+          },
+          examples: [
+            { objectId: "row_1", rawText: "leaked", score: 0.9 },
+            { nested: { phoneNumber: "+1 555 0100", reason: "safe" } }
+          ]
         }
       },
       sha256: "abc"
     })
     expect(envelope.summary).toEqual({
       breakdown: { duplicates: 12 },
-      datasetScore: 0.7
+      datasetScore: 0.7,
+      examples: [
+        { objectId: "row_1", score: 0.9 },
+        { nested: { reason: "safe" } }
+      ]
     })
   })
 
