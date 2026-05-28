@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return */
 import {
   BadRequestException,
   ConflictException,
@@ -45,8 +46,14 @@ interface ArtifactRow {
 
 interface PrismaStub {
   $transaction: jest.Mock
+  actionPlanRecord: { findUnique: jest.Mock; update: jest.Mock }
   artifact: { create: jest.Mock; findMany: jest.Mock; findUnique: jest.Mock }
-  datasetVersion: { findUnique: jest.Mock; update: jest.Mock }
+  datasetVersion: {
+    create: jest.Mock
+    findFirst: jest.Mock
+    findUnique: jest.Mock
+    update: jest.Mock
+  }
   jobEvent: { create: jest.Mock }
   platformJob: { findUnique: jest.Mock; update: jest.Mock }
 }
@@ -72,18 +79,26 @@ function buildJob(
 }
 
 function makeService(): {
+  actionPlans: Map<string, any>
   artifacts: Map<string, ArtifactRow>
   events: JobEventRecord[]
   jobs: Map<string, PlatformJobRecord>
   prisma: PrismaStub
-  versions: Map<string, { id: string; state: string }>
+  versions: Map<string, any>
   service: JobBridgeIngestService
 } {
+  const actionPlans = new Map<string, any>()
   const artifacts = new Map<string, ArtifactRow>()
   const events: JobEventRecord[] = []
   const jobs = new Map<string, PlatformJobRecord>()
-  const versions = new Map<string, { id: string; state: string }>()
-  versions.set(VERSION_ID, { id: VERSION_ID, state: "RAW" })
+  const versions = new Map<string, any>()
+  versions.set(VERSION_ID, {
+    createdByUserId: "user_member",
+    datasetId: DATASET_ID,
+    id: VERSION_ID,
+    state: "RAW",
+    versionName: "v1"
+  })
 
   const prisma: PrismaStub = {
     $transaction: jest.fn(<T>(fn: (tx: PrismaStub) => Promise<T>) =>
@@ -121,6 +136,25 @@ function makeService(): {
       )
     },
     datasetVersion: {
+      create: jest.fn(({ data }: { data: any }) => {
+        const id = `dv_${versions.size + 1}`
+        const row = { ...data, id }
+        versions.set(id, row)
+        return Promise.resolve(row)
+      }),
+      findFirst: jest.fn(
+        ({
+          where
+        }: {
+          where: { datasetId: string; versionName: { startsWith: string } }
+        }) => {
+          const found = [...versions.values()]
+            .filter(v => v.datasetId === where.datasetId)
+            .filter(v => v.versionName.startsWith(where.versionName.startsWith))
+            .sort((a, b) => b.versionName.localeCompare(a.versionName))[0]
+          return Promise.resolve(found ?? null)
+        }
+      ),
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(versions.get(where.id) ?? null)
       ),
@@ -137,6 +171,26 @@ function makeService(): {
           const updated = { ...version, ...data }
           versions.set(where.id, updated)
           return Promise.resolve(updated)
+        }
+      )
+    },
+    actionPlanRecord: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(actionPlans.get(where.id) ?? null)
+      ),
+      update: jest.fn(
+        ({
+          data,
+          where
+        }: {
+          data: Record<string, unknown>
+          where: { id: string }
+        }) => {
+          const current = actionPlans.get(where.id)
+          if (!current) throw new Error(`plan ${where.id} not found`)
+          const next = { ...current, ...data }
+          actionPlans.set(where.id, next)
+          return Promise.resolve(next)
         }
       )
     },
@@ -193,7 +247,7 @@ function makeService(): {
     prisma as unknown as ConstructorParameters<typeof JobBridgeIngestService>[2]
   )
 
-  return { artifacts, events, jobs, prisma, service, versions }
+  return { actionPlans, artifacts, events, jobs, prisma, service, versions }
 }
 
 describe("JobBridgeIngestService", () => {
@@ -520,5 +574,134 @@ describe("JobBridgeIngestService", () => {
     expect(first.registeredArtifactIds).toEqual(second.registeredArtifactIds)
     expect(artifacts.size).toBe(1)
     expect(events).toHaveLength(2)
+  })
+
+  it("creates CANDIDATE DatasetVersion when APPLY_SELECTED_ACTIONS completes with PREPARED_DATASET artifact", async () => {
+    const { actionPlans, jobs, prisma, service, versions } = makeService()
+    const APPLY_JOB_ID = "job_apply"
+    jobs.set(
+      APPLY_JOB_ID,
+      buildJob({
+        actionPlanId: "ap_apr",
+        id: APPLY_JOB_ID,
+        jobType: "APPLY_SELECTED_ACTIONS",
+        status: PlatformJobStatus.RUNNING
+      })
+    )
+    actionPlans.set("ap_apr", {
+      configHash: "hash_apr_1",
+      id: "ap_apr",
+      sourceDatasetVersionId: VERSION_ID,
+      status: "RUNNING",
+      targetVersionName: "v_clean"
+    })
+    // Mark the source as PROFILED, which is the realistic precursor for apply.
+    versions.set(VERSION_ID, {
+      ...versions.get(VERSION_ID),
+      state: "PROFILED"
+    })
+
+    await service.ingest({
+      artifacts: [
+        {
+          kind: "PREPARED_DATASET",
+          uri: `s3://${BUCKET}/orgs/${ORG_ID}/projects/${PROJECT_ID}/datasets/${DATASET_ID}/versions/${VERSION_ID}/prepared/data.parquet`
+        }
+      ],
+      platformJobId: APPLY_JOB_ID,
+      stage: "APPLY_COMPLETED",
+      status: PlatformJobStatus.COMPLETED
+    })
+
+    const candidate = [...versions.values()].find(v => v.state === "CANDIDATE")
+    expect(candidate).toBeDefined()
+    expect(candidate.parentVersionId).toBe(VERSION_ID)
+    expect(candidate.sourceActionPlanId).toBe("ap_apr")
+    expect(candidate.versionName).toBe("v_clean")
+    // Source DatasetVersion is never mutated.
+    expect(versions.get(VERSION_ID)!.state).toBe("PROFILED")
+    expect(actionPlans.get("ap_apr")!.status).toBe("MATERIALIZED")
+    expect(actionPlans.get("ap_apr")!.targetDatasetVersionId).toBe(candidate.id)
+    expect(prisma.datasetVersion.create).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not create CANDIDATE when APPLY completes without PREPARED_DATASET", async () => {
+    const { actionPlans, jobs, service, versions } = makeService()
+    const APPLY_JOB_ID = "job_apply_2"
+    jobs.set(
+      APPLY_JOB_ID,
+      buildJob({
+        actionPlanId: "ap_apr",
+        id: APPLY_JOB_ID,
+        jobType: "APPLY_SELECTED_ACTIONS",
+        status: PlatformJobStatus.RUNNING
+      })
+    )
+    actionPlans.set("ap_apr", {
+      configHash: "hash_apr_1",
+      id: "ap_apr",
+      sourceDatasetVersionId: VERSION_ID,
+      status: "RUNNING",
+      targetVersionName: null
+    })
+
+    await service.ingest({
+      // Only a manifest, no PREPARED_DATASET artifact.
+      artifacts: [
+        {
+          kind: "DATASET_CARD",
+          uri: `s3://${BUCKET}/orgs/${ORG_ID}/projects/${PROJECT_ID}/datasets/${DATASET_ID}/versions/${VERSION_ID}/dataset_card.md`
+        }
+      ],
+      platformJobId: APPLY_JOB_ID,
+      stage: "APPLY_COMPLETED",
+      status: PlatformJobStatus.COMPLETED
+    })
+
+    expect(
+      [...versions.values()].find(v => v.state === "CANDIDATE")
+    ).toBeUndefined()
+    // Plan stays RUNNING (no candidate produced; the apply effectively
+    // failed to materialize, but the bridge does not auto-FAIL on partial
+    // completion — that's the controlling service's responsibility).
+    expect(actionPlans.get("ap_apr")!.status).toBe("RUNNING")
+  })
+
+  it("on APPLY FAILED, ActionPlan is moved to FAILED and source DatasetVersion is unchanged", async () => {
+    const { actionPlans, jobs, service, versions } = makeService()
+    const APPLY_JOB_ID = "job_apply_3"
+    jobs.set(
+      APPLY_JOB_ID,
+      buildJob({
+        actionPlanId: "ap_apr",
+        id: APPLY_JOB_ID,
+        jobType: "APPLY_SELECTED_ACTIONS",
+        status: PlatformJobStatus.RUNNING
+      })
+    )
+    actionPlans.set("ap_apr", {
+      configHash: "hash_apr_1",
+      id: "ap_apr",
+      sourceDatasetVersionId: VERSION_ID,
+      status: "RUNNING",
+      targetVersionName: "v_target"
+    })
+    versions.set(VERSION_ID, {
+      ...versions.get(VERSION_ID),
+      state: "PROFILED"
+    })
+
+    await service.ingest({
+      message: "compute reported failure",
+      platformJobId: APPLY_JOB_ID,
+      stage: "APPLY_FAILED",
+      status: PlatformJobStatus.FAILED
+    })
+
+    expect(actionPlans.get("ap_apr")!.status).toBe("FAILED")
+    expect(versions.get(VERSION_ID)!.state).toBe("PROFILED")
+    expect(
+      [...versions.values()].find(v => v.state === "CANDIDATE")
+    ).toBeUndefined()
   })
 })
