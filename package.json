@@ -25,6 +25,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json --runInBand --forceExit",
     "test:e2e:up": "node scripts/test-e2e-postgres.js up",
     "test:e2e:down": "node scripts/test-e2e-postgres.js down",
+    "test:security": "jest --config ./test/jest-e2e.json --runInBand --forceExit --testRegex \"test/security\\.e2e-spec\\.ts$\"",
     "test:unit": "jest --testPathIgnorePatterns=\"\\.integration\\.spec\\.ts$\" --runInBand",
     "test:integration": "jest --testRegex=\"\\.integration\\.spec\\.ts$\" --runInBand",
     "test:watch": "jest --watch",
