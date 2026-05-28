@@ -47,7 +47,12 @@ interface ArtifactRow {
 interface PrismaStub {
   $transaction: jest.Mock
   actionPlanRecord: { findUnique: jest.Mock; update: jest.Mock }
-  artifact: { create: jest.Mock; findMany: jest.Mock; findUnique: jest.Mock }
+  artifact: {
+    create: jest.Mock
+    findMany: jest.Mock
+    findUnique: jest.Mock
+    updateMany: jest.Mock
+  }
   auditEvent: { create: jest.Mock }
   datasetVersion: {
     create: jest.Mock
@@ -139,6 +144,24 @@ function makeService(): {
             artifact => artifact.platformJobId === where.platformJobId
           )
         )
+      ),
+      updateMany: jest.fn(
+        ({
+          data,
+          where
+        }: {
+          data: Partial<ArtifactRow>
+          where: { kind?: { in: string[] }; platformJobId: string }
+        }) => {
+          let count = 0
+          for (const [id, artifact] of artifacts.entries()) {
+            if (artifact.platformJobId !== where.platformJobId) continue
+            if (where.kind && !where.kind.in.includes(artifact.kind)) continue
+            artifacts.set(id, { ...artifact, ...data })
+            count++
+          }
+          return Promise.resolve({ count })
+        }
       )
     },
     datasetVersion: {
@@ -622,7 +645,8 @@ describe("JobBridgeIngestService", () => {
   })
 
   it("creates CANDIDATE DatasetVersion when APPLY_SELECTED_ACTIONS completes with PREPARED_DATASET artifact", async () => {
-    const { actionPlans, jobs, prisma, service, versions } = makeService()
+    const { actionPlans, artifacts, jobs, prisma, service, versions } =
+      makeService()
     const APPLY_JOB_ID = "job_apply"
     jobs.set(
       APPLY_JOB_ID,
@@ -667,6 +691,16 @@ describe("JobBridgeIngestService", () => {
     expect(versions.get(VERSION_ID)!.state).toBe("PROFILED")
     expect(actionPlans.get("ap_apr")!.status).toBe("MATERIALIZED")
     expect(actionPlans.get("ap_apr")!.targetDatasetVersionId).toBe(candidate.id)
+    const prepared = [...artifacts.values()].find(
+      artifact => artifact.kind === "PREPARED_DATASET"
+    )
+    expect(prepared?.datasetVersionId).toBe(candidate.id)
+    expect(prisma.artifact.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { datasetVersionId: candidate.id },
+        where: expect.objectContaining({ platformJobId: APPLY_JOB_ID })
+      })
+    )
     expect(prisma.datasetVersion.create).toHaveBeenCalledTimes(1)
   })
 

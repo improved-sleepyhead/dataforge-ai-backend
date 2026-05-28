@@ -32,7 +32,9 @@ interface DecisionContext {
   decisionUserAccess: EffectiveAccess
   /** UserId of the deciding user. */
   decisionUserId: string
-  /** UserId who originally created the request (or the linked ActionPlan). */
+  /** UserId who originally created the linked ActionPlan. */
+  actionPlanCreatedByUserId?: null | string
+  /** UserId who originally created the request. */
   requestedByUserId: string
 }
 
@@ -122,12 +124,13 @@ export class ApprovalPolicyService {
 
     if (
       this.isPrivacySensitiveRole(input.approverRole) &&
-      input.decisionUserId === input.requestedByUserId
+      (input.decisionUserId === input.requestedByUserId ||
+        input.decisionUserId === input.actionPlanCreatedByUserId)
     ) {
       throw new ForbiddenException({
         code: "APPROVAL_SELF_DECISION_FORBIDDEN" satisfies ApprovalPolicyErrorCode,
         message:
-          "Privacy-sensitive ActionPlan cannot be approved by its requester."
+          "Privacy-sensitive ActionPlan cannot be approved by its requester or author."
       })
     }
   }

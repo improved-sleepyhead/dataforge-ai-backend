@@ -133,7 +133,11 @@ describe("ArtifactsModule integration", () => {
     }
   )
   const fakeS3: jest.Mocked<S3LikeClient> = {
-    getSignedUrlPromise: signedUrlPromiseMock
+    getSignedUrlPromise: signedUrlPromiseMock,
+    putObject: jest.fn((params: object) => {
+      void params
+      return { promise: () => Promise.resolve({}) }
+    })
   }
 
   const configValues: Record<string, unknown> = {

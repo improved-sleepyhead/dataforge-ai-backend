@@ -636,7 +636,7 @@ describe("ApprovalsService", () => {
       ).rejects.toBeInstanceOf(BadRequestException)
     })
 
-    it("does not change ActionPlanStatus when configHash drifted (stale approval invalidation)", async () => {
+    it("rejects stale approval when linked ActionPlan was superseded or configHash drifted", async () => {
       const stub = buildPrismaStub({
         memberships: [
           membership("user_risk", GlobalRole.RISK_OFFICER),
@@ -644,7 +644,6 @@ describe("ApprovalsService", () => {
         ]
       })
       const reqId = setupPendingRequest(stub)
-      // Simulate ActionPlan being superseded with new configHash before decision lands.
       const ap = stub.state.actionPlans.get(ACTION_PLAN_ID)
       stub.state.actionPlans.set(ACTION_PLAN_ID, {
         ...ap,
@@ -652,16 +651,38 @@ describe("ApprovalsService", () => {
         status: ActionPlanStatus.SUPERSEDED
       })
       const service = buildService(stub)
-      const { request } = await service.decide(
-        reqId,
-        { decision: ApprovalStatus.APPROVED },
-        user(GlobalRole.RISK_OFFICER, "user_risk")
+      await expect(
+        service.decide(
+          reqId,
+          { decision: ApprovalStatus.APPROVED },
+          user(GlobalRole.RISK_OFFICER, "user_risk")
+        )
+      ).rejects.toMatchObject({
+        response: { code: "APPROVAL_REQUEST_STATE_CONFLICT" }
+      })
+      expect(stub.state.approvalRequests.get(reqId)?.status).toBe(
+        ApprovalStatus.PENDING
       )
-      // Decision is recorded against the request, but the ActionPlan stays SUPERSEDED.
-      expect(request.status).toBe(ApprovalStatus.APPROVED)
-      expect(stub.state.actionPlans.get(ACTION_PLAN_ID).status).toBe(
-        ActionPlanStatus.SUPERSEDED
-      )
+    })
+
+    it("blocks privacy approval by ActionPlan author even when request was filed by another user", async () => {
+      const stub = buildPrismaStub({
+        memberships: [
+          membership("user_owner", GlobalRole.RISK_OFFICER),
+          membership("user_requester", GlobalRole.ML_ENGINEER)
+        ]
+      })
+      const reqId = setupPendingRequest(stub, "user_requester")
+      const service = buildService(stub)
+      await expect(
+        service.decide(
+          reqId,
+          { decision: ApprovalStatus.APPROVED },
+          user(GlobalRole.RISK_OFFICER, "user_owner")
+        )
+      ).rejects.toMatchObject({
+        response: { code: "APPROVAL_SELF_DECISION_FORBIDDEN" }
+      })
     })
   })
 

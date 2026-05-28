@@ -171,6 +171,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (code === (HttpStatus.NOT_FOUND as number)) return "NOT_FOUND"
     if (code === (HttpStatus.CONFLICT as number)) return "CONFLICT"
     if (code === (HttpStatus.BAD_REQUEST as number)) return "VALIDATION_ERROR"
+    if (code === (HttpStatus.SERVICE_UNAVAILABLE as number))
+      return "SERVICE_UNAVAILABLE"
     if (code === (HttpStatus.TOO_MANY_REQUESTS as number))
       return "TOO_MANY_REQUESTS"
     return "INTERNAL_ERROR"
@@ -188,6 +190,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
         return HttpStatus.BAD_REQUEST
       case "CONFLICT":
         return HttpStatus.CONFLICT
+      case "SERVICE_UNAVAILABLE":
+        return HttpStatus.SERVICE_UNAVAILABLE
       case "TOO_MANY_REQUESTS":
         return HttpStatus.TOO_MANY_REQUESTS
       default:
