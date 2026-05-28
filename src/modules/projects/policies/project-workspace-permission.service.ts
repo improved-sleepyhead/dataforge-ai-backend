@@ -18,6 +18,7 @@ interface ProjectPermissionPrismaClient {
   membership: {
     findMany(args: {
       where: {
+        OR?: { projectId: null | string }[]
         organizationId?: string
         projectId?: null | { in: (null | string)[] } | string
         userId: string
@@ -90,7 +91,7 @@ export class ProjectWorkspacePermissionService {
     const memberships = await this.db.membership.findMany({
       where: {
         organizationId: project.organizationId,
-        projectId: { in: [null, project.id] },
+        OR: [{ projectId: null }, { projectId: project.id }],
         userId: user.id
       }
     })
