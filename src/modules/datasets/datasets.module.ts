@@ -6,6 +6,7 @@ import { JobsModule } from "../jobs/jobs.module"
 import { ProjectsModule } from "../projects/projects.module"
 import { AnalyzeService } from "./analyze.service"
 import { DatasetVersionActionsService } from "./dataset-version-actions.service"
+import { DatasetVersionLifecycleService } from "./dataset-version-lifecycle.service"
 import { DatasetsController } from "./datasets.controller"
 import { DatasetsService } from "./datasets.service"
 import { DatasetVersionPolicyService } from "./policies/dataset-version-policy.service"
@@ -18,6 +19,7 @@ import { DatasetWorkflowPermissionService } from "./policies/dataset-workflow-pe
     AnalyzeService,
     DatasetsService,
     DatasetVersionActionsService,
+    DatasetVersionLifecycleService,
     DatasetVersionPolicyService,
     DatasetWorkflowPermissionService
   ],
@@ -25,6 +27,7 @@ import { DatasetWorkflowPermissionService } from "./policies/dataset-workflow-pe
     AnalyzeService,
     DatasetsService,
     DatasetVersionActionsService,
+    DatasetVersionLifecycleService,
     DatasetVersionPolicyService,
     DatasetWorkflowPermissionService
   ]
