@@ -54,3 +54,80 @@ Feature modules import `PrismaModule` from `src/prisma/prisma.module.ts` and use
 when `DATABASE_URL` is absent, because Prisma CLI requires the variable while it
 parses the datasource. Runtime startup and migration commands still require the
 real environment-specific `DATABASE_URL`.
+
+## CI Pipeline
+
+Backend CI is build/test only. Deployment manifests, Helm/Kustomize and
+`prisma migrate deploy` jobs live in the `dataforgeai-deploy` repository.
+
+Run the full local mirror of the Jenkins backend pipeline:
+
+```bash
+npm run ci:full
+```
+
+The mirror runs:
+
+```text
+architecture:check -> ci:contracts -> lint:check -> typecheck ->
+prisma:validate -> prisma:generate -> prisma:migrate:diff ->
+test:unit -> test:integration -> build
+```
+
+### Repository ownership
+
+- `dataforgeai-backend` owns: source code, NestJS modules, Prisma schema and
+  migrations, unit/integration/e2e/security tests, contract DTO checks, the
+  multi-stage Dockerfile and the build pipeline that produces a versioned
+  container image with build metadata.
+- `dataforgeai-deploy` owns: Helm charts and Kustomize overlays, environment
+  values for local/dev/stage/prod, Prisma `migrate deploy` jobs, manual
+  approvals for stage/prod, smoke tests against running clusters, deployment
+  reports and rollback flows. The backend CI pipeline must not run Helm,
+  Kustomize, `kubectl`, or any other deployment tooling.
+
+### Pipeline shape
+
+The backend `Jenkinsfile` runs on a Kubernetes agent pod with a Node container,
+a Kaniko container for image builds, and a Trivy container for image scanning.
+Stages mirror PRD section 14.1:
+
+```text
+checkout
+install                       (npm ci)
+contract DTO check            (npm run ci:contracts)
+architecture check            (npm run architecture:check)
+lint                          (npm run lint:check)
+typecheck                     (npm run typecheck)
+prisma validate               (npm run prisma:validate)
+prisma generate               (npm run prisma:generate)
+prisma migrate diff           (npm run prisma:migrate:diff)
+unit tests                    (npm run test:unit)
+integration tests             (npm run test:integration)
+build artifact                (npm run build)
+build image                   (Kaniko, no-push, --tarPath)
+scan image                    (Trivy, fail on HIGH/CRITICAL)
+push image                    (Kaniko, with registry auth)
+publish build metadata        (image, tag, digest, git sha, contract version)
+```
+
+The full pipeline runs on every PR/branch. The `Build image`, `Scan image` and
+`Push image` stages only run on `dev`, `main` and release tags.
+
+Image tags follow INFRA section 4.5: `service:git-sha` and
+`service:contract-version-git-sha`. The pipeline writes the produced digest to
+`build-metadata.json` and archives it so the deploy pipeline can pin immutable
+digests.
+
+### What backend CI does NOT do
+
+- It does not call Helm or Kustomize.
+- It does not run `kubectl apply` or `kubectl rollout`.
+- It does not own environment values, NetworkPolicies, or runtime secrets.
+- It does not run `prisma migrate deploy` against any environment. Stage and
+  prod migrations are a separate Jenkins job in `dataforgeai-deploy` with DB
+  readiness checks and manual approval (INFRA section 5.3).
+
+If a future task introduces deployment manifests in this repository, that
+contradicts the polyrepo split documented in INFRA section 3 / 4 and must be
+re-evaluated with the architecture team before merging.
