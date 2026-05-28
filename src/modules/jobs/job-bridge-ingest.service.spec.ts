@@ -48,6 +48,7 @@ interface PrismaStub {
   $transaction: jest.Mock
   actionPlanRecord: { findUnique: jest.Mock; update: jest.Mock }
   artifact: { create: jest.Mock; findMany: jest.Mock; findUnique: jest.Mock }
+  auditEvent: { create: jest.Mock }
   datasetVersion: {
     create: jest.Mock
     findFirst: jest.Mock
@@ -82,6 +83,7 @@ function buildJob(
 function makeService(): {
   actionPlans: Map<string, any>
   artifacts: Map<string, ArtifactRow>
+  audits: Record<string, unknown>[]
   events: JobEventRecord[]
   exports: Map<string, any>
   jobs: Map<string, PlatformJobRecord>
@@ -91,6 +93,7 @@ function makeService(): {
 } {
   const actionPlans = new Map<string, any>()
   const artifacts = new Map<string, ArtifactRow>()
+  const audits: Record<string, unknown>[] = []
   const events: JobEventRecord[] = []
   const exports = new Map<string, any>()
   const jobs = new Map<string, PlatformJobRecord>()
@@ -220,6 +223,12 @@ function makeService(): {
         }
       )
     },
+    auditEvent: {
+      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+        audits.push(data)
+        return Promise.resolve({ id: `audit_${audits.length}` })
+      })
+    },
     jobEvent: {
       create: jest.fn(({ data }: { data: JobEventWriteData }) => {
         const row: JobEventRecord = {
@@ -276,6 +285,7 @@ function makeService(): {
   return {
     actionPlans,
     artifacts,
+    audits,
     events,
     exports,
     jobs,

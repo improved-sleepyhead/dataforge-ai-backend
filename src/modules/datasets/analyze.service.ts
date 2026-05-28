@@ -47,6 +47,9 @@ interface AnalyzePrismaClient {
       }[]
     >
   }
+  auditEvent: {
+    create(args: { data: Record<string, unknown> }): Promise<unknown>
+  }
   dataset: {
     findUnique(args: { where: { id: string } }): Promise<DatasetRecord | null>
   }
@@ -271,6 +274,26 @@ export class AnalyzeService {
       await this.db.platformJob.update({
         data: { computeRunId: dispatched.compute_run_id },
         where: { id: job.id }
+      })
+      // PRD section 4.3 / TASK-025: emit ANALYZE_JOB_STARTED user-facing
+      // audit event (metadata only, no raw PII / signed URLs).
+      await this.db.auditEvent.create({
+        data: {
+          actorUserId: currentUser.id,
+          entityId: job.id,
+          entityType: "PlatformJob",
+          eventType: "ANALYZE_JOB_STARTED",
+          metadata: {
+            datasetVersionId: version.id,
+            jobType: ANALYZE_JOB_TYPE,
+            policyVersion: project.policyVersion ?? DEFAULT_POLICY_VERSION,
+            riskProfile: project.riskProfile ?? DEFAULT_RISK_PROFILE,
+            sourceArtifactCount: sourceArtifacts.length
+          },
+          organizationId: project.organizationId,
+          projectId: project.id,
+          summary: `Analyze job ${job.id} dispatched`
+        }
       })
       return {
         alreadyActive: false,

@@ -42,6 +42,7 @@ const RAW_ARCHIVE_KIND = "RAW_ARCHIVE"
 const RAW_ARTIFACT_VISIBILITY = "PUBLIC_WITHIN_PROJECT"
 const UPLOAD_SESSION_CREATED_EVENT = "UPLOAD_SESSION_CREATED"
 const UPLOAD_SESSION_COMPLETED_EVENT = "UPLOAD_SESSION_COMPLETED"
+const RAW_VERSION_CREATED_EVENT = "RAW_VERSION_CREATED"
 const RAW_VERSION_CREATE_MAX_ATTEMPTS = 3
 
 interface UploadSessionRecordLike {
@@ -542,6 +543,27 @@ export class UploadSessionsService {
           organizationId: project.organizationId,
           projectId: project.id,
           summary: `Upload session ${session.id} completed`
+        }
+      })
+
+      // PRD section 4.3 / TASK-025: also surface the immutable RAW
+      // DatasetVersion creation as its own user-facing audit event so the
+      // frontend lineage view can render it without joining UploadSession.
+      await tx.auditEvent.create({
+        data: {
+          actorUserId: currentUser.id,
+          entityId: version.id,
+          entityType: "DatasetVersion",
+          eventType: RAW_VERSION_CREATED_EVENT,
+          metadata: {
+            artifactId: artifact.id,
+            datasetId: dataset.id,
+            uploadSessionId: session.id,
+            versionName
+          },
+          organizationId: project.organizationId,
+          projectId: project.id,
+          summary: `RAW DatasetVersion ${version.id} created`
         }
       })
 
