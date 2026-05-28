@@ -118,6 +118,14 @@ enum ApprovalStatus {
   EXPIRED
 }
 
+enum ExportPackageStatus {
+  CREATED
+  PENDING
+  READY
+  FAILED
+  BLOCKED
+}
+
 model User {
   id              String       @id @default(cuid())
   email           String       @unique
@@ -133,6 +141,7 @@ model User {
   actionPlansCreated      ActionPlanRecord[] @relation("ActionPlanCreatedBy")
   approvalRequestsRequested ApprovalRequest[] @relation("ApprovalRequestRequestedBy")
   approvalDecisionsMade   ApprovalDecision[] @relation("ApprovalDecisionDecidedBy")
+  exportPackagesCreated   ExportPackageRecord[] @relation("ExportPackageCreatedBy")
   auditEvents     AuditEvent[] @relation("AuditActor")
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
@@ -192,6 +201,7 @@ model Project {
   platformJobs    PlatformJob[]
   actionPlans     ActionPlanRecord[]
   approvalRequests ApprovalRequest[]
+  exportPackages   ExportPackageRecord[]
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
 
@@ -253,6 +263,7 @@ model DatasetVersion {
   platformJobs          PlatformJob[]       @relation("PlatformJobDatasetVersion")
   sourceActionPlans     ActionPlanRecord[]  @relation("ActionPlanSourceVersion")
   targetActionPlans     ActionPlanRecord[]  @relation("ActionPlanTargetVersion")
+  exportPackages        ExportPackageRecord[]
   createdAt             DateTime            @default(now()) @db.Timestamptz
   updatedAt             DateTime            @updatedAt @db.Timestamptz
 
@@ -375,6 +386,7 @@ model PlatformJob {
   artifacts             Artifact[]        @relation("PlatformJobArtifacts")
   events                JobEvent[]
   createdDatasetVersions DatasetVersion[] @relation("DatasetVersionCreatedByJob")
+  exportPackagesCreated  ExportPackageRecord[] @relation("ExportPackageCreatedByJob")
   createdAt             DateTime          @default(now()) @db.Timestamptz
   startedAt             DateTime?         @db.Timestamptz
   finishedAt            DateTime?         @db.Timestamptz
@@ -497,4 +509,35 @@ model ApprovalDecision {
   @@index([approvalRequestId, createdAt])
   @@index([decidedByUserId, createdAt])
   @@map("approval_decisions")
+}
+
+
+model ExportPackageRecord {
+  id                  String              @id @default(cuid())
+  organizationId      String
+  projectId           String
+  datasetId           String
+  datasetVersionId    String
+  createdByJobId      String?
+  createdByUserId     String
+  status              ExportPackageStatus @default(CREATED)
+  exportFormat        String
+  artifactIds         String[]            @default([])
+  policyVersion       String
+  riskProfile         String?
+  blockedReason       String?
+  failureReason       String?
+  metadata            Json?
+  datasetVersion      DatasetVersion      @relation(fields: [datasetVersionId], references: [id], onDelete: Restrict)
+  project             Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdByJob        PlatformJob?        @relation("ExportPackageCreatedByJob", fields: [createdByJobId], references: [id], onDelete: SetNull)
+  createdByUser       User                @relation("ExportPackageCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt           DateTime            @default(now()) @db.Timestamptz
+  updatedAt           DateTime            @updatedAt @db.Timestamptz
+
+  @@index([projectId, status, createdAt])
+  @@index([datasetVersionId, createdAt])
+  @@index([createdByUserId, createdAt])
+  @@index([createdByJobId])
+  @@map("export_package_records")
 }

@@ -54,6 +54,7 @@ interface PrismaStub {
     findUnique: jest.Mock
     update: jest.Mock
   }
+  exportPackageRecord: { findFirst: jest.Mock; update: jest.Mock }
   jobEvent: { create: jest.Mock }
   platformJob: { findUnique: jest.Mock; update: jest.Mock }
 }
@@ -82,6 +83,7 @@ function makeService(): {
   actionPlans: Map<string, any>
   artifacts: Map<string, ArtifactRow>
   events: JobEventRecord[]
+  exports: Map<string, any>
   jobs: Map<string, PlatformJobRecord>
   prisma: PrismaStub
   versions: Map<string, any>
@@ -90,6 +92,7 @@ function makeService(): {
   const actionPlans = new Map<string, any>()
   const artifacts = new Map<string, ArtifactRow>()
   const events: JobEventRecord[] = []
+  const exports = new Map<string, any>()
   const jobs = new Map<string, PlatformJobRecord>()
   const versions = new Map<string, any>()
   versions.set(VERSION_ID, {
@@ -194,6 +197,29 @@ function makeService(): {
         }
       )
     },
+    exportPackageRecord: {
+      findFirst: jest.fn(({ where }: { where: { createdByJobId: string } }) => {
+        const found = [...exports.values()].find(
+          r => r.createdByJobId === where.createdByJobId
+        )
+        return Promise.resolve(found ?? null)
+      }),
+      update: jest.fn(
+        ({
+          data,
+          where
+        }: {
+          data: Record<string, unknown>
+          where: { id: string }
+        }) => {
+          const current = exports.get(where.id)
+          if (!current) throw new Error(`export ${where.id} not found`)
+          const next = { ...current, ...data }
+          exports.set(where.id, next)
+          return Promise.resolve(next)
+        }
+      )
+    },
     jobEvent: {
       create: jest.fn(({ data }: { data: JobEventWriteData }) => {
         const row: JobEventRecord = {
@@ -247,7 +273,16 @@ function makeService(): {
     prisma as unknown as ConstructorParameters<typeof JobBridgeIngestService>[2]
   )
 
-  return { actionPlans, artifacts, events, jobs, prisma, service, versions }
+  return {
+    actionPlans,
+    artifacts,
+    events,
+    exports,
+    jobs,
+    prisma,
+    service,
+    versions
+  }
 }
 
 describe("JobBridgeIngestService", () => {
@@ -703,5 +738,120 @@ describe("JobBridgeIngestService", () => {
     expect(
       [...versions.values()].find(v => v.state === "CANDIDATE")
     ).toBeUndefined()
+  })
+
+  it("promotes ExportPackageRecord to READY when EXPORT_DATASET completes with EXPORT_PACKAGE artifact", async () => {
+    const { artifacts, exports, jobs, service, versions } = makeService()
+    const EXPORT_JOB_ID = "job_export_1"
+    jobs.set(
+      EXPORT_JOB_ID,
+      buildJob({
+        id: EXPORT_JOB_ID,
+        jobType: "EXPORT_DATASET",
+        status: PlatformJobStatus.RUNNING
+      })
+    )
+    versions.set(VERSION_ID, {
+      ...versions.get(VERSION_ID),
+      state: "TRAINING_READY"
+    })
+    exports.set("ep_running", {
+      artifactIds: [],
+      createdByJobId: EXPORT_JOB_ID,
+      datasetVersionId: VERSION_ID,
+      id: "ep_running",
+      status: "CREATED"
+    })
+
+    await service.ingest({
+      artifacts: [
+        {
+          kind: "EXPORT_PACKAGE",
+          uri: `s3://${BUCKET}/orgs/${ORG_ID}/projects/${PROJECT_ID}/datasets/${DATASET_ID}/versions/${VERSION_ID}/exports/package.parquet`
+        }
+      ],
+      platformJobId: EXPORT_JOB_ID,
+      stage: "EXPORT_COMPLETED",
+      status: PlatformJobStatus.COMPLETED
+    })
+
+    const exportRow = exports.get("ep_running")!
+    expect(exportRow.status).toBe("READY")
+    expect(exportRow.artifactIds).toHaveLength(1)
+    const exportArtifact = artifacts.get(exportRow.artifactIds[0])
+    expect(exportArtifact?.kind).toBe("EXPORT_PACKAGE")
+  })
+
+  it("marks ExportPackageRecord FAILED when EXPORT_DATASET completes without EXPORT_PACKAGE artifact", async () => {
+    const { exports, jobs, service, versions } = makeService()
+    const EXPORT_JOB_ID = "job_export_2"
+    jobs.set(
+      EXPORT_JOB_ID,
+      buildJob({
+        id: EXPORT_JOB_ID,
+        jobType: "EXPORT_DATASET",
+        status: PlatformJobStatus.RUNNING
+      })
+    )
+    versions.set(VERSION_ID, {
+      ...versions.get(VERSION_ID),
+      state: "TRAINING_READY"
+    })
+    exports.set("ep_running_2", {
+      artifactIds: [],
+      createdByJobId: EXPORT_JOB_ID,
+      datasetVersionId: VERSION_ID,
+      id: "ep_running_2",
+      status: "CREATED"
+    })
+
+    await service.ingest({
+      artifacts: [
+        {
+          kind: "DATASET_CARD",
+          uri: `s3://${BUCKET}/orgs/${ORG_ID}/projects/${PROJECT_ID}/datasets/${DATASET_ID}/versions/${VERSION_ID}/exports/card.md`
+        }
+      ],
+      platformJobId: EXPORT_JOB_ID,
+      stage: "EXPORT_COMPLETED",
+      status: PlatformJobStatus.COMPLETED
+    })
+
+    const exportRow = exports.get("ep_running_2")!
+    expect(exportRow.status).toBe("FAILED")
+    expect(exportRow.failureReason).toBe("EXPORT_PACKAGE_ARTIFACT_MISSING")
+  })
+
+  it("marks ExportPackageRecord FAILED when EXPORT_DATASET fails", async () => {
+    const { exports, jobs, service, versions } = makeService()
+    const EXPORT_JOB_ID = "job_export_3"
+    jobs.set(
+      EXPORT_JOB_ID,
+      buildJob({
+        id: EXPORT_JOB_ID,
+        jobType: "EXPORT_DATASET",
+        status: PlatformJobStatus.RUNNING
+      })
+    )
+    versions.set(VERSION_ID, {
+      ...versions.get(VERSION_ID),
+      state: "TRAINING_READY"
+    })
+    exports.set("ep_running_3", {
+      artifactIds: [],
+      createdByJobId: EXPORT_JOB_ID,
+      datasetVersionId: VERSION_ID,
+      id: "ep_running_3",
+      status: "CREATED"
+    })
+
+    await service.ingest({
+      message: "Compute reported failure",
+      platformJobId: EXPORT_JOB_ID,
+      stage: "EXPORT_FAILED",
+      status: PlatformJobStatus.FAILED
+    })
+
+    expect(exports.get("ep_running_3")!.status).toBe("FAILED")
   })
 })
