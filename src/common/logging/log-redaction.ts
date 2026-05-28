@@ -42,6 +42,8 @@ const FORBIDDEN_LOG_KEYS: ReadonlySet<string> = new Set([
 const URL_WITH_QUERY_PATTERN = /https?:\/\/[^\s?]+\?[^\s]+/gi
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi
 const HEX_TOKEN_PATTERN = /\b[a-f0-9]{64,256}\b/gi
+const JWT_LIKE_PATTERN =
+  /\b[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\b/g
 const STRING_VALUE_MAX = 2048
 const ARRAY_VALUE_MAX = 64
 
@@ -52,6 +54,7 @@ export function redactLogValue(value: string): string {
     .replace(URL_WITH_QUERY_PATTERN, "[redacted-url]")
     .replace(EMAIL_PATTERN, "[redacted-email]")
     .replace(HEX_TOKEN_PATTERN, "[redacted-token]")
+    .replace(JWT_LIKE_PATTERN, "[redacted-token]")
   return trimmed.length > STRING_VALUE_MAX
     ? `${trimmed.slice(0, STRING_VALUE_MAX - 3)}...`
     : trimmed
