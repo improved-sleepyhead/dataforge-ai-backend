@@ -1,7 +1,52 @@
 node_modules
 dist
+coverage
 npm-debug.log
+yarn-error.log
+.npm
+.cache
+
+# Repo metadata
+.git
+.gitignore
+.gitattributes
+
+# Editor / OS
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Local-only secrets and env files
+.env
+.env.*
+!.env.example
+
+# Tests / test artefacts (compiled inside builder stage)
+**/*.spec.ts
+**/__tests__
+test
+e2e
+jest.config.*
+.tap-*
+
+# CI / docs / agent artefacts
+README.md
+docs
+progress.md
+tasks.json
+.kiro
+.agents
+.codex
+agent-logs
+
+# Docker
 Dockerfile
 .dockerignore
-.git
-.env
+docker-compose*.yml
+
+# Kubernetes / Helm should not be in this repo, but defend in depth
+charts
+helm
+kustomize
+deploy
