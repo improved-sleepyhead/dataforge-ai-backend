@@ -57,9 +57,15 @@ const nonTerminalSideTransitions = new Set<DatasetVersionState>([
 ])
 
 export class DatasetVersionStateTransitionError extends Error {
+  readonly code = "DATASET_VERSION_STATE_CONFLICT"
+  readonly from: DatasetVersionState
+  readonly to: DatasetVersionState
+
   constructor(from: DatasetVersionState, to: DatasetVersionState) {
     super(`DatasetVersion transition ${from} -> ${to} is not allowed`)
     this.name = "DatasetVersionStateTransitionError"
+    this.from = from
+    this.to = to
   }
 }
 

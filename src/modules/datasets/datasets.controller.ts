@@ -15,9 +15,13 @@ import { CurrentUser } from "src/common/decorators/user.decorator"
 import type { CurrentUserPayload } from "src/common/types/current-user.type"
 import { AnalyzeService } from "./analyze.service"
 import { DatasetVersionActionsService } from "./dataset-version-actions.service"
+import { DatasetVersionLifecycleService } from "./dataset-version-lifecycle.service"
 import { DatasetsService } from "./datasets.service"
 import { AnalyzeDatasetVersionDto } from "./dto/analyze.dto"
 import { CreateDatasetDto } from "./dto/create-dataset.dto"
+import { PromoteDatasetVersionDto } from "./dto/promote-dataset-version.dto"
+import { RejectDatasetVersionDto } from "./dto/reject-dataset-version.dto"
+import { SupersedeDatasetVersionDto } from "./dto/supersede-dataset-version.dto"
 
 @Controller()
 @UsePipes(new ValidationPipe({ forbidNonWhitelisted: true, whitelist: true }))
@@ -25,6 +29,7 @@ export class DatasetsController {
   constructor(
     private readonly datasetsService: DatasetsService,
     private readonly datasetVersionActionsService: DatasetVersionActionsService,
+    private readonly datasetVersionLifecycleService: DatasetVersionLifecycleService,
     private readonly analyzeService: AnalyzeService
   ) {}
 
@@ -90,5 +95,35 @@ export class DatasetsController {
       { idempotencyKey: dto.idempotencyKey },
       user
     )
+  }
+
+  @Post("dataset-versions/:versionId/promote")
+  @Auth()
+  promote(
+    @Param("versionId") versionId: string,
+    @Body() dto: PromoteDatasetVersionDto,
+    @CurrentUser() user: CurrentUserPayload
+  ) {
+    return this.datasetVersionLifecycleService.promote(versionId, dto, user)
+  }
+
+  @Post("dataset-versions/:versionId/reject")
+  @Auth()
+  reject(
+    @Param("versionId") versionId: string,
+    @Body() dto: RejectDatasetVersionDto,
+    @CurrentUser() user: CurrentUserPayload
+  ) {
+    return this.datasetVersionLifecycleService.reject(versionId, dto, user)
+  }
+
+  @Post("dataset-versions/:versionId/supersede")
+  @Auth()
+  supersede(
+    @Param("versionId") versionId: string,
+    @Body() dto: SupersedeDatasetVersionDto,
+    @CurrentUser() user: CurrentUserPayload
+  ) {
+    return this.datasetVersionLifecycleService.supersede(versionId, dto, user)
   }
 }
