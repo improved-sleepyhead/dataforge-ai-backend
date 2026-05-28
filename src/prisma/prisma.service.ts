@@ -283,6 +283,20 @@ export interface ExportPackageRecordRecord
   status: string
 }
 
+export interface CapabilitySnapshotWriteData extends Record<string, unknown> {
+  capabilitiesJson: Record<string, unknown>
+  createdByUserId?: null | string
+  organizationId?: null | string
+  projectId?: null | string
+  serviceVersion?: null | string
+  source: string
+}
+
+export interface CapabilitySnapshotRecord extends CapabilitySnapshotWriteData {
+  createdAt?: Date | string
+  id: string
+}
+
 interface PrismaLifecycle {
   $connect(): Promise<void>
   $disconnect(): Promise<void>
