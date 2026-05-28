@@ -8,6 +8,7 @@ import { ApprovalsModule } from "./modules/approvals/approvals.module"
 import { AuditModule } from "./modules/audit/audit.module"
 import { AuthModule } from "./modules/auth/auth.module"
 import { ArtifactsModule } from "./modules/artifacts/artifacts.module"
+import { CapabilitiesModule } from "./modules/capabilities/capabilities.module"
 import { ComputeModule } from "./modules/compute/compute.module"
 import { DatasetsModule } from "./modules/datasets/datasets.module"
 import { ExportsModule } from "./modules/exports/exports.module"
@@ -38,7 +39,8 @@ import { UserModule } from "./modules/user/user.module"
     ActionPlansModule,
     ApprovalsModule,
     ExportsModule,
-    AuditModule
+    AuditModule,
+    CapabilitiesModule
   ]
 })
 export class AppModule {}
