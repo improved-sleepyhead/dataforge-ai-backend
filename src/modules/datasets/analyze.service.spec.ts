@@ -115,6 +115,7 @@ const viewerUser: CurrentUserPayload = {
 
 function buildState(): {
   artifacts: ArtifactRow[]
+  audits: Record<string, unknown>[]
   events: JobEventRow[]
   jobs: PlatformJobRow[]
   memberships: {
@@ -145,6 +146,7 @@ function buildState(): {
         visibility: "PUBLIC_WITHIN_PROJECT"
       }
     ],
+    audits: [],
     events: [],
     jobs: [],
     memberships: [
@@ -285,6 +287,12 @@ function makePrismaStub(state: ReturnType<typeof buildState>) {
         return Promise.resolve(
           state.memberships.filter(m => m.userId === userId)
         )
+      })
+    },
+    auditEvent: {
+      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+        state.audits.push(data)
+        return Promise.resolve({ id: `audit_${state.audits.length}` })
       })
     },
     platformJob: {

@@ -146,6 +146,9 @@ interface BridgePrismaClient {
       where: { id: string }
     }): Promise<{ id: string; status: string }>
   }
+  auditEvent: {
+    create(args: { data: Record<string, unknown> }): Promise<unknown>
+  }
   jobEvent: {
     create(args: {
       data: {
@@ -454,6 +457,32 @@ export class JobBridgeIngestService {
             })
           }
         }
+      }
+
+      // PRD section 4.3 / TASK-025: emit COMPUTE_JOB_COMPLETED user-facing
+      // audit when a PlatformJob first reaches COMPLETED. System actor
+      // because the bridge runs under service signature, not user JWT.
+      if (
+        !wasTerminal &&
+        nextStatus === PlatformJobStatus.COMPLETED &&
+        !duplicateTerminal
+      ) {
+        await tx.auditEvent.create({
+          data: {
+            actorUserId: null,
+            entityId: job.id,
+            entityType: "PlatformJob",
+            eventType: "COMPUTE_JOB_COMPLETED",
+            metadata: {
+              datasetVersionId: job.datasetVersionId ?? null,
+              jobType: job.jobType,
+              registeredArtifactCount: registeredArtifactIds.length
+            },
+            organizationId: job.organizationId,
+            projectId: job.projectId,
+            summary: `PlatformJob ${job.id} (${job.jobType}) completed`
+          }
+        })
       }
 
       return {
