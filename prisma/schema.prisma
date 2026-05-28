@@ -110,6 +110,14 @@ enum ActionPlanStatus {
   SUPERSEDED
 }
 
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
 model User {
   id              String       @id @default(cuid())
   email           String       @unique
@@ -123,6 +131,8 @@ model User {
   uploadSessionsRequested UploadSession[] @relation("UploadSessionRequestedBy")
   platformJobsRequested  PlatformJob[]    @relation("PlatformJobRequestedBy")
   actionPlansCreated      ActionPlanRecord[] @relation("ActionPlanCreatedBy")
+  approvalRequestsRequested ApprovalRequest[] @relation("ApprovalRequestRequestedBy")
+  approvalDecisionsMade   ApprovalDecision[] @relation("ApprovalDecisionDecidedBy")
   auditEvents     AuditEvent[] @relation("AuditActor")
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
@@ -181,6 +191,7 @@ model Project {
   auditEvents     AuditEvent[]
   platformJobs    PlatformJob[]
   actionPlans     ActionPlanRecord[]
+  approvalRequests ApprovalRequest[]
   createdAt       DateTime     @default(now()) @db.Timestamptz
   updatedAt       DateTime     @updatedAt @db.Timestamptz
 
@@ -424,6 +435,7 @@ model ActionPlanRecord {
   targetVersion             DatasetVersion?  @relation("ActionPlanTargetVersion", fields: [targetDatasetVersionId], references: [id], onDelete: SetNull)
   actionPlanArtifact        Artifact         @relation("ActionPlanArtifact", fields: [actionPlanArtifactId], references: [id], onDelete: Restrict)
   decisionReportArtifact    Artifact?        @relation("ActionPlanDecisionReport", fields: [decisionReportArtifactId], references: [id], onDelete: SetNull)
+  approvalRequest           ApprovalRequest? @relation("ActionPlanApprovalRequest", fields: [approvalRequestId], references: [id], onDelete: SetNull)
   createdByUser             User             @relation("ActionPlanCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   createdAt                 DateTime         @default(now()) @db.Timestamptz
   updatedAt                 DateTime         @updatedAt @db.Timestamptz
@@ -434,4 +446,55 @@ model ActionPlanRecord {
   @@index([approvalRequestId])
   @@index([configHash])
   @@map("action_plan_records")
+}
+
+model ApprovalRequest {
+  id                  String           @id @default(cuid())
+  projectId           String
+  actionPlanId        String?
+  datasetVersionId    String?
+  status              ApprovalStatus   @default(PENDING)
+  reason              String
+  riskSummary         Json?
+  requiredRole        String
+  policyVersion       String
+  configHash          String
+  requestedByUserId   String
+  expiresAt           DateTime?        @db.Timestamptz
+  decidedAt           DateTime?        @db.Timestamptz
+  decidedByUserId     String?
+  decidedDecisionId   String?          @unique
+  project             Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requestedByUser     User             @relation("ApprovalRequestRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  decisions           ApprovalDecision[]
+  finalDecision       ApprovalDecision? @relation("ApprovalRequestFinalDecision", fields: [decidedDecisionId], references: [id], onDelete: SetNull)
+  actionPlanRecords   ActionPlanRecord[] @relation("ActionPlanApprovalRequest")
+  createdAt           DateTime         @default(now()) @db.Timestamptz
+  updatedAt           DateTime         @updatedAt @db.Timestamptz
+
+  @@index([projectId, status, createdAt])
+  @@index([actionPlanId])
+  @@index([datasetVersionId])
+  @@index([configHash])
+  @@index([requestedByUserId, createdAt])
+  @@map("approval_requests")
+}
+
+model ApprovalDecision {
+  id                  String           @id @default(cuid())
+  approvalRequestId   String
+  decision            ApprovalStatus
+  decidedByUserId     String
+  reason              String?
+  policyVersion       String
+  configHash          String
+  metadata            Json?
+  approvalRequest     ApprovalRequest  @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
+  decidedByUser       User             @relation("ApprovalDecisionDecidedBy", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+  finalisedRequest    ApprovalRequest? @relation("ApprovalRequestFinalDecision")
+  createdAt           DateTime         @default(now()) @db.Timestamptz
+
+  @@index([approvalRequestId, createdAt])
+  @@index([decidedByUserId, createdAt])
+  @@map("approval_decisions")
 }

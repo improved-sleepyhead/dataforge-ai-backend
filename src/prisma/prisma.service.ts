@@ -219,6 +219,46 @@ export interface ActionPlanRecordRecord
   status: string
 }
 
+export interface ApprovalRequestWriteData extends Record<string, unknown> {
+  actionPlanId?: null | string
+  configHash: string
+  datasetVersionId?: null | string
+  decidedAt?: Date | null | string
+  decidedByUserId?: null | string
+  decidedDecisionId?: null | string
+  expiresAt?: Date | null | string
+  policyVersion: string
+  projectId: string
+  reason: string
+  requestedByUserId: string
+  requiredRole: string
+  riskSummary?: null | Record<string, unknown>
+  status?: string
+}
+
+export interface ApprovalRequestRecord
+  extends ApprovalRequestWriteData,
+    TimestampedRecord {
+  id: string
+  status: string
+}
+
+export interface ApprovalDecisionWriteData extends Record<string, unknown> {
+  approvalRequestId: string
+  configHash: string
+  decidedByUserId: string
+  decision: string
+  metadata?: null | Record<string, unknown>
+  policyVersion: string
+  reason?: null | string
+}
+
+export interface ApprovalDecisionRecord
+  extends ApprovalDecisionWriteData,
+    TimestampedRecord {
+  id: string
+}
+
 interface PrismaLifecycle {
   $connect(): Promise<void>
   $disconnect(): Promise<void>
