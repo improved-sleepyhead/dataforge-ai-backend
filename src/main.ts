@@ -3,6 +3,8 @@ import { NestFactory } from "@nestjs/core"
 import * as cookieParser from "cookie-parser"
 
 import { AppModule } from "./app.module"
+import { HttpExceptionFilter } from "./common/filters/http-exception.filter"
+import { RequestIdInterceptor } from "./common/interceptors/request-id.interceptor"
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule)
@@ -17,6 +19,13 @@ async function bootstrap() {
     credentials: true,
     exposedHeaders: "set-cookie"
   })
+
+  // Global error normalisation (PRD section 5.2 / steering 04). Every thrown
+  // error becomes a stable ErrorResponse without leaking stack traces.
+  app.useGlobalFilters(new HttpExceptionFilter())
+  // Request id propagation (PRD section 12.1) so logs and ErrorResponse can
+  // correlate.
+  app.useGlobalInterceptors(new RequestIdInterceptor())
 
   await app.listen(port)
 }
