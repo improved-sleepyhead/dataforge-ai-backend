@@ -788,7 +788,10 @@ describe("JobBridgeIngestService", () => {
     const exportRow = exports.get("ep_running")!
     expect(exportRow.status).toBe("READY")
     expect(exportRow.artifactIds).toHaveLength(1)
-    const exportArtifact = artifacts.get(exportRow.artifactIds[0])
+    const exportArtifact = artifacts.get(
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+      exportRow.artifactIds[0]
+    )
     expect(exportArtifact?.kind).toBe("EXPORT_PACKAGE")
   })
 
