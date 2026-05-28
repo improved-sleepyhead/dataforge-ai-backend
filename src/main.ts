@@ -27,6 +27,11 @@ async function bootstrap() {
   // correlate.
   app.useGlobalInterceptors(new RequestIdInterceptor())
 
+  // Graceful shutdown: hook SIGTERM/SIGINT into Nest lifecycle hooks so
+  // PrismaService.onModuleDestroy gets a chance to disconnect cleanly when
+  // Kubernetes sends a stop signal (PRD section 14.3 runtime).
+  app.enableShutdownHooks()
+
   await app.listen(port)
 }
 void bootstrap()
