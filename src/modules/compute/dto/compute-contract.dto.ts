@@ -50,6 +50,14 @@ export interface ComputeActionPlanPreviewRequestDto {
 
 export interface ComputeApplySelectedActionsRequestDto {
   action_plan_artifact: ComputeArtifactRefDto
+  /** Approval context (PRD §3.7) — present iff ActionPlan required approval. */
+  approval?: {
+    approval_decision_id: string
+    approval_policy_version: string
+    approval_request_id: string
+    approved_at: string
+    approved_by_user_id: string
+  }
   callback: ComputeCallbackDto
   config_hash: string
   dataset_id: string

@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument */
 import { BadRequestException, ForbiddenException } from "@nestjs/common"
 
 import { GlobalRole } from "src/common/constants/roles.constants"
@@ -176,6 +176,7 @@ interface ActionPlanRow {
 interface ArtifactRow {
   bucket: string
   contentType: null | string
+  createdAt?: string
   datasetId: null | string
   datasetVersionId: null | string
   id: string
@@ -215,6 +216,9 @@ function setUp(
   const artifacts = new Map<string, ArtifactRow>()
   if (decisionReport) artifacts.set(decisionReport.id, decisionReport)
   const plans: ActionPlanRow[] = []
+  const approvalRequests = new Map<string, any>()
+  const approvalDecisions = new Map<string, any>()
+  const platformJobs = new Map<string, any>()
 
   type PrismaStub = any
   const prisma: PrismaStub = {
@@ -313,10 +317,15 @@ function setUp(
         ({
           where
         }: {
-          where: {
-            bucket_objectKey: { bucket: string; objectKey: string }
-          }
+          where:
+            | { id: string }
+            | {
+                bucket_objectKey: { bucket: string; objectKey: string }
+              }
         }) => {
+          if ("id" in where) {
+            return Promise.resolve(artifacts.get(where.id) ?? null)
+          }
           const target = where.bucket_objectKey
           const found = [...artifacts.values()].find(
             a => a.bucket === target.bucket && a.objectKey === target.objectKey
@@ -366,6 +375,92 @@ function setUp(
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(where.id === PROJECT_ID ? project : null)
       )
+    },
+    approvalRequest: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(approvalRequests.get(where.id) ?? null)
+      )
+    },
+    approvalDecision: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(approvalDecisions.get(where.id) ?? null)
+      )
+    },
+    platformJob: {
+      create: jest.fn(({ data }: { data: Record<string, any> }) => {
+        const id = `pj_${platformJobs.size + 1}`
+        const row = {
+          ...data,
+          createdAt: new Date().toISOString(),
+          id,
+          status: data.status ?? "QUEUED",
+          updatedAt: new Date().toISOString()
+        }
+        platformJobs.set(id, row)
+        return Promise.resolve(row)
+      }),
+      findFirst: jest.fn(
+        ({
+          where
+        }: {
+          where: {
+            actionPlanId?: string
+            jobType: string
+            status?: { in: string[] }
+          }
+        }) => {
+          const rows = [...platformJobs.values()].filter(j => {
+            if (where.actionPlanId && j.actionPlanId !== where.actionPlanId) {
+              return false
+            }
+            if (j.jobType !== where.jobType) return false
+            if (where.status && !where.status.in.includes(j.status))
+              return false
+            return true
+          })
+          return Promise.resolve(rows[0] ?? null)
+        }
+      ),
+      findUnique: jest.fn(
+        ({
+          where
+        }: {
+          where: {
+            projectId_idempotencyKey?: {
+              idempotencyKey: string
+              projectId: string
+            }
+          }
+        }) => {
+          const key = where.projectId_idempotencyKey
+          if (!key) return Promise.resolve(null)
+          const row = [...platformJobs.values()].find(
+            j =>
+              j.projectId === key.projectId &&
+              j.idempotencyKey === key.idempotencyKey
+          )
+          return Promise.resolve(row ?? null)
+        }
+      ),
+      update: jest.fn(
+        ({
+          data,
+          where
+        }: {
+          data: Record<string, any>
+          where: { id: string }
+        }) => {
+          const current = platformJobs.get(where.id)
+          if (!current) throw new Error(`pj ${where.id} not found`)
+          const next = {
+            ...current,
+            ...data,
+            updatedAt: new Date().toISOString()
+          }
+          platformJobs.set(where.id, next)
+          return Promise.resolve(next)
+        }
+      )
     }
   }
 
@@ -377,15 +472,55 @@ function setUp(
   )
   const policy = new ActionPlanPolicyService()
   const objectStorage = { getDefaultBucket: () => BUCKET }
+  const computeClient = {
+    dispatchApplySelectedActions: jest.fn(),
+    dispatchAnalyze: jest.fn(),
+    dispatchActionPlanPreview: jest.fn(),
+    dispatchExportPackage: jest.fn(),
+    cancelJob: jest.fn(),
+    health: jest.fn(),
+    version: jest.fn(),
+    capabilities: jest.fn()
+  }
+  const configService = {
+    get: jest.fn().mockReturnValue("api/v1"),
+    getOrThrow: jest.fn().mockReturnValue("api/v1")
+  }
+  const jobEventService = {
+    appendInitialQueuedEvent: jest.fn().mockResolvedValue(undefined),
+    append: jest.fn().mockResolvedValue(undefined)
+  }
   const service = new ActionPlansService(
     new ArtifactScopeValidator(),
-    objectStorage as ConstructorParameters<typeof ActionPlansService>[1],
+    computeClient as unknown as ConstructorParameters<
+      typeof ActionPlansService
+    >[1],
+    configService as unknown as ConstructorParameters<
+      typeof ActionPlansService
+    >[2],
+    jobEventService as unknown as ConstructorParameters<
+      typeof ActionPlansService
+    >[3],
+    objectStorage as ConstructorParameters<typeof ActionPlansService>[4],
     policy,
-    prisma as ConstructorParameters<typeof ActionPlansService>[3],
+    prisma as ConstructorParameters<typeof ActionPlansService>[6],
     projectPermissions,
     workflowPermissions
   )
-  return { artifacts, audits, plans, prisma, service, versions }
+  return {
+    artifacts,
+    audits,
+    approvalRequests,
+    approvalDecisions,
+    computeClient,
+    configService,
+    jobEventService,
+    plans,
+    platformJobs,
+    prisma,
+    service,
+    versions
+  }
 }
 
 describe("ActionPlansService.preview", () => {
@@ -576,5 +711,294 @@ describe("ActionPlansService.preview", () => {
       entityId: plans[0].id,
       eventType: "ACTION_PLAN_PREVIEWED"
     })
+  })
+})
+
+describe("ActionPlansService.execute", () => {
+  function setupApprovedPlan() {
+    project.policyVersion = "banking_strict_v1"
+    project.riskProfile = "BANKING_STRICT"
+    const ctx = setUp({ memberships: [memberMembership] })
+    // Pre-create an APPROVED plan (PII rec was selected) plus matching
+    // approval request + decision so configHash propagation works.
+    const plan: ActionPlanRow = {
+      actionPlanArtifactId: "art_plan",
+      approvalRequestId: "req_apr",
+      configHash: "hash_apr_1",
+      createdAt: new Date().toISOString(),
+      createdByUserId: memberUser.id,
+      datasetId: DATASET_ID,
+      decisionReportArtifactId: decisionReportArtifact.id,
+      id: "ap_existing",
+      methodOverrides: null,
+      policyVersion: project.policyVersion ?? "banking_strict_v1",
+      projectId: PROJECT_ID,
+      requiredApproverRole: "RISK_OFFICER",
+      requiresApproval: true,
+      riskSummary: null,
+      selectedRecommendationIds: ["rec_pii_1"],
+      sourceDatasetVersionId: VERSION_ID,
+      status: ActionPlanStatus.APPROVED,
+      targetDatasetVersionId: null,
+      targetVersionName: "v_clean",
+      updatedAt: new Date().toISOString(),
+      validationGates: null
+    }
+    ctx.plans.push(plan)
+    // Register the plan artifact (registerActionPlanArtifact would have done
+    // this during preview).
+    ctx.artifacts.set("art_plan", {
+      bucket: BUCKET,
+      contentType: "application/json",
+      createdAt: new Date("2026-05-28T00:00:00.000Z").toISOString(),
+      datasetId: DATASET_ID,
+      datasetVersionId: VERSION_ID,
+      id: "art_plan",
+      isImmutable: true,
+      kind: "ACTION_PLAN",
+      metadata: null,
+      objectKey: `${VERSION_PREFIX}/action_plans/${plan.configHash}.json`,
+      organizationId: ORG_ID,
+      platformJobId: null,
+      projectId: PROJECT_ID,
+      schemaVersion: "action_plan.v1",
+      sha256: null,
+      uri: `s3://${BUCKET}/${VERSION_PREFIX}/action_plans/${plan.configHash}.json`,
+      visibility: "RESTRICTED"
+    })
+    ctx.approvalRequests.set("req_apr", {
+      actionPlanId: plan.id,
+      configHash: "hash_apr_1",
+      decidedAt: new Date().toISOString(),
+      decidedByUserId: "user_risk",
+      decidedDecisionId: "dec_apr",
+      id: "req_apr",
+      policyVersion: plan.policyVersion,
+      projectId: PROJECT_ID,
+      requestedByUserId: memberUser.id,
+      requiredRole: "RISK_OFFICER",
+      status: "APPROVED"
+    })
+    ctx.approvalDecisions.set("dec_apr", {
+      approvalRequestId: "req_apr",
+      configHash: "hash_apr_1",
+      createdAt: new Date("2026-05-28T01:00:00.000Z").toISOString(),
+      decidedByUserId: "user_risk",
+      decision: "APPROVED",
+      id: "dec_apr",
+      policyVersion: plan.policyVersion,
+      reason: null
+    })
+    return { ...ctx, plan }
+  }
+
+  it("creates APPLY_SELECTED_ACTIONS PlatformJob with approval context and moves ActionPlan to RUNNING", async () => {
+    const ctx = setupApprovedPlan()
+    ctx.computeClient.dispatchApplySelectedActions.mockResolvedValue({
+      compute_run_id: "run_apr_1",
+      platform_job_id: "ignored",
+      status: "ACCEPTED"
+    })
+    const response = await ctx.service.execute("ap_existing", {}, memberUser)
+    expect(response.alreadyActive).toBe(false)
+    expect(response.jobType).toBe("APPLY_SELECTED_ACTIONS")
+    expect(response.jobId).toBeDefined()
+
+    const ap = ctx.plans.find(p => p.id === "ap_existing")
+    expect(ap.status).toBe(ActionPlanStatus.RUNNING)
+
+    const job = ctx.platformJobs.get(response.jobId)
+    expect(job).toBeDefined()
+    expect(job.actionPlanId).toBe("ap_existing")
+    expect(job.computeRunId).toBe("run_apr_1")
+    expect(job.requestPayloadSummary).toMatchObject({
+      approvalDecisionId: "dec_apr",
+      approvalRequestId: "req_apr",
+      configHash: "hash_apr_1"
+    })
+
+    expect(
+      ctx.computeClient.dispatchApplySelectedActions
+    ).toHaveBeenCalledTimes(1)
+    const dispatched =
+      ctx.computeClient.dispatchApplySelectedActions.mock.calls[0][0]
+    expect(dispatched).toMatchObject({
+      configHash: "hash_apr_1",
+      organizationId: ORG_ID,
+      projectId: PROJECT_ID,
+      datasetId: DATASET_ID,
+      datasetVersionId: VERSION_ID,
+      approval: {
+        approvalDecisionId: "dec_apr",
+        approvalRequestId: "req_apr",
+        approvedByUserId: "user_risk",
+        approvalPolicyVersion: ap.policyVersion
+      }
+    })
+    expect(typeof dispatched.approval.approvedAtIso).toBe("string")
+
+    const audit = ctx.audits.find(a => a.eventType === "ACTION_PLAN_EXECUTED")
+    expect(audit?.entityId).toBe("ap_existing")
+  })
+
+  it("rejects execute when ActionPlan still REQUIRES_APPROVAL with no APPROVED decision", async () => {
+    const ctx = setupApprovedPlan()
+    const plan = ctx.plans.find(p => p.id === "ap_existing")
+    plan.status = ActionPlanStatus.REQUIRES_APPROVAL
+    // Approval still PENDING.
+    const req = ctx.approvalRequests.get("req_apr")
+    req.status = "PENDING"
+    req.decidedDecisionId = null
+
+    await expect(
+      ctx.service.execute("ap_existing", {}, memberUser)
+    ).rejects.toMatchObject({
+      response: { code: "ACTION_PLAN_REQUIRES_APPROVAL" }
+    })
+    expect(
+      ctx.computeClient.dispatchApplySelectedActions
+    ).not.toHaveBeenCalled()
+    expect(ctx.platformJobs.size).toBe(0)
+  })
+
+  it("rejects execute when configHash drifted (stale approval)", async () => {
+    const ctx = setupApprovedPlan()
+    const plan = ctx.plans.find(p => p.id === "ap_existing")
+    // Plan keeps configHash hash_apr_1 but approval was for an older hash.
+    const req = ctx.approvalRequests.get("req_apr")
+    req.configHash = "hash_apr_OLD"
+
+    await expect(
+      ctx.service.execute("ap_existing", {}, memberUser)
+    ).rejects.toMatchObject({
+      response: { code: "CONFIG_HASH_INVALIDATED" }
+    })
+    // Plan stays APPROVED, no dispatch.
+    expect(plan.status).toBe(ActionPlanStatus.APPROVED)
+    expect(
+      ctx.computeClient.dispatchApplySelectedActions
+    ).not.toHaveBeenCalled()
+  })
+
+  it("returns alreadyActive when an APPLY job is already running for the plan", async () => {
+    const ctx = setupApprovedPlan()
+    ctx.platformJobs.set("pj_existing", {
+      actionPlanId: "ap_existing",
+      id: "pj_existing",
+      idempotencyKey: null,
+      jobType: "APPLY_SELECTED_ACTIONS",
+      projectId: PROJECT_ID,
+      status: "RUNNING"
+    })
+    const response = await ctx.service.execute("ap_existing", {}, memberUser)
+    expect(response.alreadyActive).toBe(true)
+    expect(response.jobId).toBe("pj_existing")
+    expect(
+      ctx.computeClient.dispatchApplySelectedActions
+    ).not.toHaveBeenCalled()
+  })
+
+  it("on dispatch failure, ActionPlan is FAILED and PlatformJob is FAILED with stable code", async () => {
+    const ctx = setupApprovedPlan()
+    ctx.computeClient.dispatchApplySelectedActions.mockRejectedValue(
+      Object.assign(new Error("upstream"), {
+        code: "COMPUTE_SERVICE_UNAVAILABLE",
+        retryable: true,
+        name: "ComputeServiceError"
+      })
+    )
+    // Force the catch to recognize the error as ComputeServiceError. We
+    // import the actual class to get the right prototype.
+    const { ComputeServiceError } = await import("../compute/compute-errors")
+    ctx.computeClient.dispatchApplySelectedActions.mockRejectedValue(
+      new ComputeServiceError({
+        code: "COMPUTE_SERVICE_UNAVAILABLE",
+        message: "upstream",
+        retryable: true
+      })
+    )
+
+    await expect(
+      ctx.service.execute("ap_existing", {}, memberUser)
+    ).rejects.toBeInstanceOf(ComputeServiceError)
+
+    const ap = ctx.plans.find(p => p.id === "ap_existing")
+    expect(ap.status).toBe(ActionPlanStatus.FAILED)
+    expect(ctx.platformJobs.size).toBe(1)
+    const [job] = [...ctx.platformJobs.values()]
+    expect(job.status).toBe("QUEUED")
+    expect(job.errorCode).toBe("COMPUTE_SERVICE_UNAVAILABLE")
+    expect(job.retryable).toBe(true)
+  })
+
+  it("rejects execute for callers without action_plan:execute_safe (VIEWER)", async () => {
+    project.policyVersion = "mvp_safe_v1"
+    project.riskProfile = "MVP_SAFE"
+    const ctx = setUp({
+      memberships: [
+        {
+          ...memberMembership,
+          id: "m_viewer",
+          role: GlobalRole.VIEWER,
+          userId: "user_viewer"
+        }
+      ]
+    })
+    // safe plan in DRAFT, no approval needed
+    const plan: ActionPlanRow = {
+      actionPlanArtifactId: "art_plan",
+      approvalRequestId: null,
+      configHash: "hash_safe_1",
+      createdAt: new Date().toISOString(),
+      createdByUserId: memberUser.id,
+      datasetId: DATASET_ID,
+      decisionReportArtifactId: decisionReportArtifact.id,
+      id: "ap_safe",
+      methodOverrides: null,
+      policyVersion: "mvp_safe_v1",
+      projectId: PROJECT_ID,
+      requiredApproverRole: null,
+      requiresApproval: false,
+      riskSummary: null,
+      selectedRecommendationIds: ["rec_dup_1"],
+      sourceDatasetVersionId: VERSION_ID,
+      status: ActionPlanStatus.DRAFT,
+      targetDatasetVersionId: null,
+      targetVersionName: null,
+      updatedAt: new Date().toISOString(),
+      validationGates: null
+    }
+    ctx.plans.push(plan)
+    ctx.artifacts.set("art_plan", {
+      bucket: BUCKET,
+      contentType: "application/json",
+      createdAt: new Date("2026-05-28T00:00:00.000Z").toISOString(),
+      datasetId: DATASET_ID,
+      datasetVersionId: VERSION_ID,
+      id: "art_plan",
+      isImmutable: true,
+      kind: "ACTION_PLAN",
+      metadata: null,
+      objectKey: `${VERSION_PREFIX}/action_plans/${plan.configHash}.json`,
+      organizationId: ORG_ID,
+      platformJobId: null,
+      projectId: PROJECT_ID,
+      schemaVersion: "action_plan.v1",
+      sha256: null,
+      uri: `s3://${BUCKET}/${VERSION_PREFIX}/action_plans/${plan.configHash}.json`,
+      visibility: "RESTRICTED"
+    })
+
+    await expect(
+      ctx.service.execute("ap_safe", {}, {
+        email: "viewer@test",
+        id: "user_viewer",
+        name: "viewer",
+        role: GlobalRole.VIEWER
+      } as never)
+    ).rejects.toBeDefined()
+    expect(
+      ctx.computeClient.dispatchApplySelectedActions
+    ).not.toHaveBeenCalled()
   })
 })

@@ -46,6 +46,14 @@ export interface BackendActionPlanPreviewInput extends BackendComputeContext {
 export interface BackendApplySelectedActionsInput
   extends BackendComputeContext {
   actionPlanArtifact: BackendArtifactRef
+  /** Approval context (PRD §3.7). Required iff ActionPlan required approval. */
+  approval?: {
+    approvalDecisionId: string
+    approvalPolicyVersion: string
+    approvalRequestId: string
+    approvedAtIso: string
+    approvedByUserId: string
+  }
   configHash: string
 }
 
@@ -92,6 +100,15 @@ export function mapApplySelectedActionsRequest(
 ): ComputeApplySelectedActionsRequestDto {
   return {
     action_plan_artifact: mapArtifact(input.actionPlanArtifact),
+    approval: input.approval
+      ? {
+          approval_decision_id: input.approval.approvalDecisionId,
+          approval_policy_version: input.approval.approvalPolicyVersion,
+          approval_request_id: input.approval.approvalRequestId,
+          approved_at: input.approval.approvedAtIso,
+          approved_by_user_id: input.approval.approvedByUserId
+        }
+      : undefined,
     callback: mapCallback(input.callbackEndpoint),
     config_hash: input.configHash,
     dataset_id: input.datasetId,
