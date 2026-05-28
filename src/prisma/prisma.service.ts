@@ -259,6 +259,30 @@ export interface ApprovalDecisionRecord
   id: string
 }
 
+export interface ExportPackageRecordWriteData extends Record<string, unknown> {
+  artifactIds?: string[]
+  blockedReason?: null | string
+  createdByJobId?: null | string
+  createdByUserId: string
+  datasetId: string
+  datasetVersionId: string
+  exportFormat: string
+  failureReason?: null | string
+  metadata?: null | Record<string, unknown>
+  organizationId: string
+  policyVersion: string
+  projectId: string
+  riskProfile?: null | string
+  status?: string
+}
+
+export interface ExportPackageRecordRecord
+  extends ExportPackageRecordWriteData,
+    TimestampedRecord {
+  id: string
+  status: string
+}
+
 interface PrismaLifecycle {
   $connect(): Promise<void>
   $disconnect(): Promise<void>
