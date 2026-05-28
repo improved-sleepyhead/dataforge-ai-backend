@@ -134,6 +134,18 @@ interface BridgePrismaClient {
       where: { id: string }
     }): Promise<{ id: string; status: string }>
   }
+  exportPackageRecord: {
+    findFirst(args: { where: { createdByJobId: string } }): Promise<{
+      artifactIds: string[]
+      datasetVersionId: string
+      id: string
+      status: string
+    } | null>
+    update(args: {
+      data: Record<string, unknown>
+      where: { id: string }
+    }): Promise<{ id: string; status: string }>
+  }
   jobEvent: {
     create(args: {
       data: {
@@ -389,6 +401,56 @@ export class JobBridgeIngestService {
             await tx.actionPlanRecord.update({
               data: { status: "FAILED" },
               where: { id: plan.id }
+            })
+          }
+        }
+      }
+
+      // PRD §3.9 acceptance: a successful EXPORT_DATASET promotes the
+      // ExportPackageRecord to READY when at least one EXPORT_PACKAGE
+      // artifact has been registered. On FAILED, the record is marked
+      // FAILED and no signed download URL becomes available.
+      if (
+        !wasTerminal &&
+        job.jobType === "EXPORT_DATASET" &&
+        (nextStatus === PlatformJobStatus.COMPLETED ||
+          nextStatus === PlatformJobStatus.FAILED)
+      ) {
+        const exportRecord = await tx.exportPackageRecord.findFirst({
+          where: { createdByJobId: job.id }
+        })
+        if (exportRecord) {
+          if (nextStatus === PlatformJobStatus.COMPLETED) {
+            const jobArtifacts = await tx.artifact.findMany({
+              where: { platformJobId: job.id }
+            })
+            const exportArtifactIds = jobArtifacts
+              .filter(artifact => artifact.kind === "EXPORT_PACKAGE")
+              .map(artifact => artifact.id)
+            if (exportArtifactIds.length > 0) {
+              await tx.exportPackageRecord.update({
+                data: {
+                  artifactIds: exportArtifactIds,
+                  status: "READY"
+                },
+                where: { id: exportRecord.id }
+              })
+            } else {
+              await tx.exportPackageRecord.update({
+                data: {
+                  failureReason: "EXPORT_PACKAGE_ARTIFACT_MISSING",
+                  status: "FAILED"
+                },
+                where: { id: exportRecord.id }
+              })
+            }
+          } else {
+            await tx.exportPackageRecord.update({
+              data: {
+                failureReason: input.message ?? "EXPORT_FAILED",
+                status: "FAILED"
+              },
+              where: { id: exportRecord.id }
             })
           }
         }
