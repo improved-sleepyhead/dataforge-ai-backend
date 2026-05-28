@@ -30,11 +30,16 @@ export interface SignedUploadUrlResult {
   url: string
 }
 
+export interface PutObjectResult {
+  promise(): Promise<unknown>
+}
+
 export interface S3LikeClient {
   getSignedUrlPromise(
     operation: "getObject" | "putObject",
     params: object
   ): Promise<string>
+  putObject(params: object): PutObjectResult
 }
 
 export const OBJECT_STORAGE_S3_CLIENT = Symbol("OBJECT_STORAGE_S3_CLIENT")
@@ -49,6 +54,22 @@ export class ObjectStorageService {
 
   getDefaultBucket(): string {
     return this.configService.getOrThrow<string>("objectStorage.bucket")
+  }
+
+  async putObject(input: {
+    body: Buffer | string
+    bucket: string
+    contentType?: string
+    objectKey: string
+  }): Promise<void> {
+    await this.s3
+      .putObject({
+        Body: input.body,
+        Bucket: input.bucket,
+        ContentType: input.contentType,
+        Key: input.objectKey
+      })
+      .promise()
   }
 
   async getSignedDownloadUrl(

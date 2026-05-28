@@ -149,7 +149,11 @@ describe("UploadSessionsModule integration", () => {
           `https://signed.example/${operation}/url?token=stub`
         )
       }
-    )
+    ),
+    putObject: jest.fn((params: object) => {
+      void params
+      return { promise: () => Promise.resolve({}) }
+    })
   }
 
   const configValues: Record<string, unknown> = {

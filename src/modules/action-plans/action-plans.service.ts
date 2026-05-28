@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import {
   BadRequestException,
   ConflictException,
@@ -55,6 +57,7 @@ import type { PreviewActionPlanRequestDto } from "./dto/preview-action-plan.dto"
 
 const ACTION_PLAN_PREVIEW_AUDIT_EVENT = "ACTION_PLAN_PREVIEWED"
 const ACTION_PLAN_EXECUTED_EVENT = "ACTION_PLAN_EXECUTED"
+const PREVIEW_JOB_TYPE = "PREVIEW_ACTION_PLAN"
 const APPLY_JOB_TYPE = "APPLY_SELECTED_ACTIONS"
 const ACTIVE_JOB_STATUSES: string[] = [
   PlatformJobStatus.QUEUED,
@@ -128,6 +131,10 @@ interface ActionPlansPrismaClient {
     findUnique(args: {
       where: { id: string }
     }): Promise<ApprovalRequestRecord | null>
+    update(args: {
+      data: Partial<ApprovalRequestRecord>
+      where: { id: string }
+    }): Promise<ApprovalRequestRecord>
   }
   artifact: {
     create(args: {
@@ -297,7 +304,7 @@ export class ActionPlansService {
       targetVersionName: dto.targetVersionName
     })
 
-    return this.db.$transaction(async tx => {
+    const { job, record } = await this.db.$transaction(async tx => {
       // Supersede any non-terminal previous plan for the same source version.
       const previousPlans = await tx.actionPlanRecord.findMany({
         where: {
@@ -317,6 +324,20 @@ export class ActionPlansService {
             data: { status: ActionPlanStatus.SUPERSEDED },
             where: { id: previous.id }
           })
+          if (previous.approvalRequestId) {
+            const request = await tx.approvalRequest.findUnique({
+              where: { id: previous.approvalRequestId }
+            })
+            if (
+              request &&
+              (request.status as ApprovalStatus) === ApprovalStatus.PENDING
+            ) {
+              await tx.approvalRequest.update({
+                data: { status: ApprovalStatus.CANCELLED },
+                where: { id: request.id }
+              })
+            }
+          }
         }
       }
 
@@ -325,6 +346,8 @@ export class ActionPlansService {
         dataset,
         project,
         resolved,
+        riskProfile,
+        targetVersionName: dto.targetVersionName ?? null,
         version
       })
 
@@ -353,6 +376,25 @@ export class ActionPlansService {
         }
       })
 
+      const job = await tx.platformJob.create({
+        data: {
+          actionPlanId: record.id,
+          datasetId: dataset.id,
+          datasetVersionId: version.id,
+          jobType: PREVIEW_JOB_TYPE,
+          organizationId: project.organizationId,
+          projectId: project.id,
+          requestPayloadSummary: {
+            configHash,
+            policyVersion,
+            recommendationCount: resolved.length,
+            riskProfile
+          },
+          requestedByUserId: currentUser.id,
+          status: PlatformJobStatus.QUEUED
+        }
+      })
+
       await tx.auditEvent.create({
         data: {
           actorUserId: currentUser.id,
@@ -361,6 +403,7 @@ export class ActionPlansService {
           eventType: ACTION_PLAN_PREVIEW_AUDIT_EVENT,
           metadata: {
             configHash,
+            jobId: job.id,
             policyVersion,
             recommendationCount: resolved.length,
             requiredApproverRole: approval.requiredRole,
@@ -374,8 +417,50 @@ export class ActionPlansService {
         }
       })
 
-      return mapToDto(record)
+      return { job, record }
     })
+
+    await this.jobEventService.appendInitialQueuedEvent(job.id)
+    try {
+      const dispatched = await this.computeClient.dispatchActionPlanPreview({
+        callbackEndpoint: this.buildCallbackEndpoint(job.id),
+        configHash,
+        datasetId: dataset.id,
+        datasetVersionId: version.id,
+        organizationId: project.organizationId,
+        platformJobId: job.id,
+        policyVersion,
+        projectId: project.id,
+        riskProfile,
+        selectedRecommendationIds: resolved.map(r => r.id)
+      })
+      await this.jobEventService.append({
+        message: "ActionPlan preview dispatched to compute",
+        platformJobId: job.id,
+        stage: "ACTION_PLAN_PREVIEW_STARTED",
+        status: PlatformJobStatus.RUNNING
+      })
+      await this.db.platformJob.update({
+        data: { computeRunId: dispatched.compute_run_id },
+        where: { id: job.id }
+      })
+    } catch (error) {
+      const errorCode =
+        error instanceof ComputeServiceError ? error.code : "COMPUTE_JOB_FAILED"
+      const retryable =
+        error instanceof ComputeServiceError ? error.retryable : false
+      this.logger.warn(
+        `ActionPlan preview dispatch for plan ${record.id} job ${job.id} failed with ${errorCode}`
+      )
+      await this.markJobFailed(job.id, errorCode, retryable)
+      await this.db.actionPlanRecord.update({
+        data: { status: ActionPlanStatus.FAILED },
+        where: { id: record.id }
+      })
+      throw error
+    }
+
+    return mapToDto(record)
   }
 
   async getById(
@@ -814,6 +899,8 @@ export class ActionPlansService {
       dataset: DatasetRecord
       project: ProjectRecord
       resolved: readonly ResolvedRecommendation[]
+      riskProfile: string
+      targetVersionName: null | string
       version: DatasetVersionRecord
     }
   ): Promise<ActionPlanArtifactRow> {
@@ -833,6 +920,24 @@ export class ActionPlansService {
     if (existing) {
       return existing
     }
+
+    const body = buildActionPlanArtifactPayload({
+      configHash: input.configHash,
+      datasetId: input.dataset.id,
+      policyVersion: input.project.policyVersion ?? DEFAULT_POLICY_VERSION,
+      projectId: input.project.id,
+      recommendations: input.resolved,
+      riskProfile: input.riskProfile,
+      sourceDatasetVersionId: input.version.id,
+      targetVersionName: input.targetVersionName
+    })
+    const sha256 = createHash("sha256").update(body).digest("hex")
+    await this.objectStorageService.putObject({
+      body,
+      bucket,
+      contentType: "application/json",
+      objectKey
+    })
 
     return tx.artifact.create({
       data: {
@@ -854,7 +959,7 @@ export class ActionPlansService {
         platformJobId: null,
         projectId: input.project.id,
         schemaVersion: "action_plan.v1",
-        sha256: null,
+        sha256,
         uri,
         visibility: "RESTRICTED"
       }
@@ -880,6 +985,39 @@ export class ActionPlansService {
   private get db(): ActionPlansPrismaClient {
     return this.prisma as unknown as ActionPlansPrismaClient
   }
+}
+
+function buildActionPlanArtifactPayload(input: {
+  configHash: string
+  datasetId: string
+  policyVersion: string
+  projectId: string
+  recommendations: readonly ResolvedRecommendation[]
+  riskProfile: string
+  sourceDatasetVersionId: string
+  targetVersionName: null | string
+}): string {
+  return JSON.stringify(
+    {
+      action_plan_schema_version: "action_plan.v1",
+      config_hash: input.configHash,
+      dataset_id: input.datasetId,
+      policy: {
+        policy_version: input.policyVersion,
+        risk_profile: input.riskProfile
+      },
+      project_id: input.projectId,
+      selected_recommendations: input.recommendations.map(recommendation => ({
+        action_kind: recommendation.kind,
+        method_id: recommendation.methodId,
+        recommendation_id: recommendation.id
+      })),
+      source_dataset_version_id: input.sourceDatasetVersionId,
+      target_version_name: input.targetVersionName
+    },
+    null,
+    2
+  )
 }
 
 function mapToDto(record: ActionPlanRecordRecord): ActionPlanDto {

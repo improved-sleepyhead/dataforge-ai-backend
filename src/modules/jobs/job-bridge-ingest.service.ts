@@ -88,6 +88,13 @@ interface BridgePrismaClient {
     findMany(args: {
       where: { platformJobId: string }
     }): Promise<ArtifactRecordLike[]>
+    updateMany(args: {
+      data: Partial<ArtifactRecordLike>
+      where: {
+        kind?: { in: string[] }
+        platformJobId: string
+      }
+    }): Promise<{ count: number }>
   }
   datasetVersion: {
     create(args: {
@@ -384,6 +391,13 @@ export class JobBridgeIngestService {
                     sourceActionPlanId: plan.id,
                     state: "CANDIDATE",
                     versionName
+                  }
+                })
+                await tx.artifact.updateMany({
+                  data: { datasetVersionId: candidate.id },
+                  where: {
+                    kind: { in: [...APPLY_PREPARED_KINDS] },
+                    platformJobId: job.id
                   }
                 })
                 await tx.actionPlanRecord.update({

@@ -43,12 +43,24 @@ RUN npm prune --omit=dev
 # --- Stage 2: runtime ---------------------------------------------------------
 FROM node:22-alpine AS runtime
 
+ARG APP_VERSION=0.0.0-dev
+ARG CONTRACT_VERSION=v1
+ARG GIT_SHA=
+
 # `dumb-init` ensures correct PID 1 signal forwarding so SIGTERM reaches Node
 # and Nest enableShutdownHooks() can disconnect Prisma cleanly.
 RUN apk add --no-cache dumb-init
 
 ENV NODE_ENV=production \
-    PORT=4200
+    PORT=4200 \
+    APP_VERSION=${APP_VERSION} \
+    CONTRACT_VERSION=${CONTRACT_VERSION} \
+    GIT_SHA=${GIT_SHA}
+
+LABEL org.opencontainers.image.title="dataforgeai-backend" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      ai.dataforge.contract-version="${CONTRACT_VERSION}"
 
 WORKDIR /app
 

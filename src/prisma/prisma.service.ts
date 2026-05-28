@@ -307,8 +307,9 @@ export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
-  async onModuleInit(): Promise<void> {
-    await (this as unknown as PrismaLifecycle).$connect()
+  onModuleInit(): void {
+    // Prisma connects lazily on first query. Keeping startup DB-independent
+    // preserves /health/live semantics when PostgreSQL is temporarily down.
   }
 
   async onModuleDestroy(): Promise<void> {

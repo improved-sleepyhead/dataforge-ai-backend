@@ -15,6 +15,7 @@ export const ERROR_CODES = [
   "VALIDATION_ERROR",
   "CONFLICT",
   "INTERNAL_ERROR",
+  "SERVICE_UNAVAILABLE",
   "TOO_MANY_REQUESTS",
   // Upload / artifact / object storage
   "UPLOAD_SESSION_EXPIRED",

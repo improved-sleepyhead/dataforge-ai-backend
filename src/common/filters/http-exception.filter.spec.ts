@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   HttpStatus,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException
 } from "@nestjs/common"
 
@@ -116,6 +117,24 @@ describe("HttpExceptionFilter", () => {
       expect(body.error.requestId).toBe("req_test_1")
       expect(body.error.retryable).toBe(false)
     }
+  })
+
+  it("maps ServiceUnavailableException to stable SERVICE_UNAVAILABLE code", () => {
+    const { host, response } = buildHost()
+    filter.catch(
+      new ServiceUnavailableException({
+        code: "SERVICE_UNAVAILABLE",
+        details: { checks: [{ name: "postgres", status: "fail" }] },
+        message: "One or more readiness checks failed."
+      }),
+      host
+    )
+    expect(response.statusCode).toBe(HttpStatus.SERVICE_UNAVAILABLE)
+    const body = getBody(response)
+    expect(body.error.code).toBe("SERVICE_UNAVAILABLE")
+    expect(body.error.details).toEqual({
+      checks: [{ name: "postgres", status: "fail" }]
+    })
   })
 
   it("honours structured HttpException response with stable code and details", () => {

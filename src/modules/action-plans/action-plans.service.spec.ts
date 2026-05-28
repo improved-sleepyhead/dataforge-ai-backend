@@ -10,6 +10,7 @@ import type {
   MembershipRecord,
   ProjectRecord
 } from "../../prisma/prisma.service"
+import { ApprovalStatus } from "../approvals/approval-state-machine"
 import { ArtifactScopeValidator } from "../artifacts/artifact-scope.validator"
 import { DatasetVersionState } from "../datasets/dataset-version-state-machine"
 import { DatasetWorkflowPermissionService } from "../datasets/policies/dataset-workflow-permission.service"
@@ -379,6 +380,22 @@ function setUp(
     approvalRequest: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(approvalRequests.get(where.id) ?? null)
+      ),
+      update: jest.fn(
+        ({
+          data,
+          where
+        }: {
+          data: Record<string, unknown>
+          where: { id: string }
+        }) => {
+          const current = approvalRequests.get(where.id)
+          if (!current)
+            throw new Error(`approval request ${where.id} not found`)
+          const next = { ...current, ...data }
+          approvalRequests.set(where.id, next)
+          return Promise.resolve(next)
+        }
       )
     },
     approvalDecision: {
@@ -471,11 +488,18 @@ function setUp(
     projectPermissions
   )
   const policy = new ActionPlanPolicyService()
-  const objectStorage = { getDefaultBucket: () => BUCKET }
+  const objectStorage = {
+    getDefaultBucket: () => BUCKET,
+    putObject: jest.fn().mockResolvedValue(undefined)
+  }
   const computeClient = {
     dispatchApplySelectedActions: jest.fn(),
     dispatchAnalyze: jest.fn(),
-    dispatchActionPlanPreview: jest.fn(),
+    dispatchActionPlanPreview: jest.fn().mockResolvedValue({
+      compute_run_id: "run_preview_1",
+      platform_job_id: "pj_preview",
+      status: "ACCEPTED"
+    }),
     dispatchExportPackage: jest.fn(),
     cancelJob: jest.fn(),
     health: jest.fn(),
@@ -501,7 +525,9 @@ function setUp(
     jobEventService as unknown as ConstructorParameters<
       typeof ActionPlansService
     >[3],
-    objectStorage as ConstructorParameters<typeof ActionPlansService>[4],
+    objectStorage as unknown as ConstructorParameters<
+      typeof ActionPlansService
+    >[4],
     policy,
     prisma as ConstructorParameters<typeof ActionPlansService>[6],
     projectPermissions,
@@ -515,6 +541,7 @@ function setUp(
     computeClient,
     configService,
     jobEventService,
+    objectStorage,
     plans,
     platformJobs,
     prisma,
@@ -531,7 +558,15 @@ describe("ActionPlansService.preview", () => {
     project.policyVersion = "mvp_safe_v1"
     project.riskProfile = "MVP_SAFE"
     try {
-      const { artifacts, plans, service, versions } = setUp()
+      const {
+        artifacts,
+        computeClient,
+        jobEventService,
+        objectStorage,
+        plans,
+        service,
+        versions
+      } = setUp()
 
       const dto = await service.preview(
         VERSION_ID,
@@ -551,6 +586,22 @@ describe("ActionPlansService.preview", () => {
       expect(dto.decisionReportArtifactId).toBe("art_decision")
       // Source DatasetVersion is not mutated.
       expect(versions.get(VERSION_ID)?.state).toBe(DatasetVersionState.PROFILED)
+      expect(computeClient.dispatchActionPlanPreview).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configHash: dto.configHash,
+          datasetVersionId: VERSION_ID,
+          platformJobId: expect.any(String),
+          selectedRecommendationIds: ["rec_schema_1"]
+        })
+      )
+      expect(jobEventService.appendInitialQueuedEvent).toHaveBeenCalledTimes(1)
+      expect(objectStorage.putObject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bucket: BUCKET,
+          contentType: "application/json",
+          objectKey: expect.stringContaining("/action_plans/")
+        })
+      )
 
       const planArtifact = [...artifacts.values()].find(
         a => a.kind === "ACTION_PLAN"
@@ -561,6 +612,7 @@ describe("ActionPlansService.preview", () => {
         /action_plans\/[a-f0-9]{64}\.json$/
       )
       expect(planArtifact?.visibility).toBe("RESTRICTED")
+      expect(planArtifact?.sha256).toMatch(/^[a-f0-9]{64}$/)
     } finally {
       project.policyVersion = originalPolicy
       project.riskProfile = originalRisk
@@ -679,6 +731,34 @@ describe("ActionPlansService.preview", () => {
     expect(plans).toHaveLength(2)
     expect(plans[0].status).toBe(ActionPlanStatus.SUPERSEDED)
     expect(plans[1].status).not.toBe(ActionPlanStatus.SUPERSEDED)
+  })
+
+  it("cancels linked pending approval request when superseding a plan", async () => {
+    const { approvalRequests, plans, service } = setUp()
+    await service.preview(
+      VERSION_ID,
+      { selectedRecommendationIds: ["rec_dup_1"] },
+      memberUser
+    )
+    plans[0].approvalRequestId = "req_pending"
+    approvalRequests.set("req_pending", {
+      id: "req_pending",
+      status: ApprovalStatus.PENDING
+    })
+
+    await service.preview(
+      VERSION_ID,
+      {
+        methodOverrides: [{ methodId: "drop", recommendationId: "rec_dup_1" }],
+        selectedRecommendationIds: ["rec_dup_1"]
+      },
+      memberUser
+    )
+
+    expect(plans[0].status).toBe(ActionPlanStatus.SUPERSEDED)
+    expect(approvalRequests.get("req_pending")?.status).toBe(
+      ApprovalStatus.CANCELLED
+    )
   })
 
   it("re-running preview with the same configHash leaves the existing plan untouched", async () => {

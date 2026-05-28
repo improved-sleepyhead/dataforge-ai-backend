@@ -40,27 +40,24 @@ const FORBIDDEN_DTO_IMPORT_PATTERNS = [
 
 const GENERATED_HEADER = "auto-generated"
 
-function ensureContractsDir() {
+function checkContractsDir() {
+	const violations = []
 	if (!fs.existsSync(CONTRACTS_DIR)) {
-		fs.mkdirSync(CONTRACTS_DIR, { recursive: true })
+		violations.push({
+			file: CONTRACTS_DIR,
+			reason: "missing contracts boundary directory"
+		})
+		return violations
 	}
 
 	const placeholder = path.join(CONTRACTS_DIR, "README.md")
 	if (!fs.existsSync(placeholder)) {
-		fs.writeFileSync(
-			placeholder,
-			[
-				"# Backend Contract Boundary",
-				"",
-				"This directory is reserved for generated DTO/schema artifacts that",
-				"come from the shared `dataforgeai-contracts` repository.",
-				"",
-				"Files in this directory must not be edited by hand. The CI step",
-				"`npm run ci:contracts` enforces this invariant.",
-				""
-			].join("\n")
-		)
+		violations.push({
+			file: placeholder,
+			reason: "missing contracts boundary placeholder"
+		})
 	}
+	return violations
 }
 
 function walk(dir) {
@@ -119,13 +116,16 @@ function checkGeneratedContracts() {
 }
 
 function main() {
-	ensureContractsDir()
-
+	const boundaryViolations = checkContractsDir()
 	const dtoFiles = findDtoFiles()
 	const dtoViolations = checkDtoImports(dtoFiles)
 	const contractViolations = checkGeneratedContracts()
 
-	const violations = [...dtoViolations, ...contractViolations]
+	const violations = [
+		...boundaryViolations,
+		...dtoViolations,
+		...contractViolations
+	]
 
 	if (violations.length === 0) {
 		console.log(

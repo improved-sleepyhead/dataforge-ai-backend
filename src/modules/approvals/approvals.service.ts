@@ -301,13 +301,6 @@ export class ApprovalsService {
     ) {
       throw new NotFoundException("ApprovalRequest not found")
     }
-    this.policy.assertCanDecide({
-      approverRole: request.requiredRole,
-      decisionUserAccess: access,
-      decisionUserId: currentUser.id,
-      requestedByUserId: request.requestedByUserId
-    })
-
     const currentStatus = request.status as ApprovalStatus
     const nextStatus = dto.decision as ApprovalStatus
     try {
@@ -321,6 +314,27 @@ export class ApprovalsService {
       }
       throw error
     }
+
+    const linkedActionPlan = request.actionPlanId
+      ? await this.db.actionPlanRecord.findUnique({
+          where: { id: request.actionPlanId }
+        })
+      : null
+    if (request.actionPlanId && !linkedActionPlan) {
+      throw new BadRequestException({
+        code: "APPROVAL_REQUEST_STATE_CONFLICT",
+        message: "Linked ActionPlan is no longer available."
+      })
+    }
+    assertRequestMatchesActionPlan(request, linkedActionPlan)
+
+    this.policy.assertCanDecide({
+      actionPlanCreatedByUserId: linkedActionPlan?.createdByUserId ?? null,
+      approverRole: request.requiredRole,
+      decisionUserAccess: access,
+      decisionUserId: currentUser.id,
+      requestedByUserId: request.requestedByUserId
+    })
 
     return this.db.$transaction(async tx => {
       // Re-load inside transaction so concurrent deciders cannot race past
@@ -336,6 +350,19 @@ export class ApprovalsService {
           message: `ApprovalRequest is in terminal status ${freshStatus}.`
         })
       }
+      const freshActionPlan = fresh.actionPlanId
+        ? await tx.actionPlanRecord.findUnique({
+            where: { id: fresh.actionPlanId }
+          })
+        : null
+      if (fresh.actionPlanId && !freshActionPlan) {
+        throw new BadRequestException({
+          code: "APPROVAL_REQUEST_STATE_CONFLICT",
+          message: "Linked ActionPlan is no longer available."
+        })
+      }
+      assertRequestMatchesActionPlan(fresh, freshActionPlan)
+
       const decisionsCount = await tx.approvalDecision.count({
         where: { approvalRequestId }
       })
@@ -558,6 +585,24 @@ function redactRiskSummaryValue(value: unknown): unknown {
     return redactRiskSummary(value as Record<string, unknown>)
   }
   return value
+}
+
+function assertRequestMatchesActionPlan(
+  request: ApprovalRequestRecord,
+  actionPlan: ActionPlanRecordRecord | null
+): void {
+  if (!actionPlan) return
+  if (
+    (actionPlan.status as ActionPlanStatus) !==
+      ActionPlanStatus.REQUIRES_APPROVAL ||
+    actionPlan.configHash !== request.configHash
+  ) {
+    throw new BadRequestException({
+      code: "APPROVAL_REQUEST_STATE_CONFLICT",
+      message:
+        "ApprovalRequest no longer matches an active ActionPlan requiring approval."
+    })
+  }
 }
 
 function mapRequestToDto(record: ApprovalRequestRecord): ApprovalRequestDto {

@@ -518,6 +518,7 @@ describe("ExportsService.issueSignedDownloadUrl", () => {
     const ctx = buildService(stub)
     const issued = await ctx.service.issueSignedDownloadUrl(
       "ep_ready",
+      {},
       user(GlobalRole.ML_ENGINEER, "user_owner")
     )
     expect(issued.url).toContain("https://example.s3/signed")
@@ -528,6 +529,57 @@ describe("ExportsService.issueSignedDownloadUrl", () => {
     expect(audit?.metadata).toMatchObject({
       artifactId: "art_export",
       artifactKind: "EXPORT_PACKAGE"
+    })
+  })
+
+  it("issues signed URL for a requested artifact that belongs to the export package", async () => {
+    const stub = buildPrismaStub({
+      memberships: [membership("user_owner", GlobalRole.ML_ENGINEER)]
+    })
+    setupReadyExport(stub)
+    stub.state.artifacts.set("art_card", {
+      ...stub.state.artifacts.get("art_export"),
+      id: "art_card",
+      kind: "DATASET_CARD",
+      objectKey: "dataset_card.md"
+    })
+    const current = stub.state.exports.get("ep_ready")
+    stub.state.exports.set("ep_ready", {
+      ...current,
+      artifactIds: ["art_export", "art_card"]
+    })
+    const ctx = buildService(stub)
+
+    const issued = await ctx.service.issueSignedDownloadUrl(
+      "ep_ready",
+      { artifactId: "art_card" },
+      user(GlobalRole.ML_ENGINEER, "user_owner")
+    )
+
+    expect(issued.artifactId).toBe("art_export")
+    expect(ctx.signedUrlService.issueDownloadUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactId: "art_card",
+        artifactKind: "DATASET_CARD"
+      }),
+      expect.any(Object)
+    )
+  })
+
+  it("rejects signed URL for artifact outside the export package", async () => {
+    const stub = buildPrismaStub({
+      memberships: [membership("user_owner", GlobalRole.ML_ENGINEER)]
+    })
+    setupReadyExport(stub)
+    const ctx = buildService(stub)
+    await expect(
+      ctx.service.issueSignedDownloadUrl(
+        "ep_ready",
+        { artifactId: "art_other" },
+        user(GlobalRole.ML_ENGINEER, "user_owner")
+      )
+    ).rejects.toMatchObject({
+      response: { code: "EXPORT_DOWNLOAD_FORBIDDEN" }
     })
   })
 
@@ -554,6 +606,7 @@ describe("ExportsService.issueSignedDownloadUrl", () => {
     await expect(
       ctx.service.issueSignedDownloadUrl(
         "ep_creating",
+        {},
         user(GlobalRole.ML_ENGINEER, "user_owner")
       )
     ).rejects.toMatchObject({
@@ -571,6 +624,7 @@ describe("ExportsService.issueSignedDownloadUrl", () => {
     await expect(
       ctx.service.issueSignedDownloadUrl(
         "ep_ready",
+        {},
         user(GlobalRole.ANNOTATOR, "user_annot")
       )
     ).rejects.toBeInstanceOf(ForbiddenException)
@@ -586,6 +640,7 @@ describe("ExportsService.issueSignedDownloadUrl", () => {
     await expect(
       ctx.service.issueSignedDownloadUrl(
         "ep_ready",
+        {},
         user(GlobalRole.ML_ENGINEER, "user_outsider")
       )
     ).rejects.toBeInstanceOf(NotFoundException)

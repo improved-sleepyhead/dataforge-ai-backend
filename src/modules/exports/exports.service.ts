@@ -34,6 +34,7 @@ import { ProjectWorkspacePermissionService } from "../projects/policies/project-
 import type { CreateExportPackageDto } from "./dto/create-export-package.dto"
 import type { ExportPackageDto } from "./dto/export-package.dto"
 import type { ExportPackageListQueryDto } from "./dto/export-package-list-query.dto"
+import type { ExportPackageSignedDownloadUrlDto } from "./dto/export-package-signed-download-url.dto"
 import { ExportPackageStatus } from "./export-package-state-machine"
 import { ExportPolicyService } from "./export-policy.service"
 
@@ -383,6 +384,7 @@ export class ExportsService {
 
   async issueSignedDownloadUrl(
     exportPackageId: string,
+    dto: ExportPackageSignedDownloadUrlDto,
     currentUser: CurrentUserPayload
   ): Promise<{
     artifactId: string
@@ -429,16 +431,23 @@ export class ExportsService {
       })
     }
     const artifactIds = exportRecord.artifactIds ?? []
-    const primaryArtifactId = artifactIds[0]
-    if (!primaryArtifactId) {
+    const requestedArtifactId = dto.artifactId ?? artifactIds[0]
+    if (!requestedArtifactId) {
       throw new ConflictException({
         code: "EXPORT_NOT_READY",
         message: "Export package has no downloadable artifact."
       })
     }
 
+    if (!artifactIds.includes(requestedArtifactId)) {
+      throw new ConflictException({
+        code: "EXPORT_DOWNLOAD_FORBIDDEN",
+        message: "Artifact does not belong to this export package."
+      })
+    }
+
     const artifact = await this.db.artifact.findUnique({
-      where: { id: primaryArtifactId }
+      where: { id: requestedArtifactId }
     })
     if (!artifact) {
       throw new ConflictException({

@@ -16,6 +16,7 @@ import type { CurrentUserPayload } from "src/common/types/current-user.type"
 
 import { CreateExportPackageDto } from "./dto/create-export-package.dto"
 import { ExportPackageListQueryDto } from "./dto/export-package-list-query.dto"
+import { ExportPackageSignedDownloadUrlDto } from "./dto/export-package-signed-download-url.dto"
 import { ExportsService } from "./exports.service"
 
 /**
@@ -65,8 +66,13 @@ export class ExportsController {
   @Auth()
   signedDownloadUrl(
     @Param("exportPackageId") exportPackageId: string,
+    @Body() dto: ExportPackageSignedDownloadUrlDto,
     @CurrentUser() user: CurrentUserPayload
   ) {
-    return this.exportsService.issueSignedDownloadUrl(exportPackageId, user)
+    return this.exportsService.issueSignedDownloadUrl(
+      exportPackageId,
+      dto,
+      user
+    )
   }
 }
