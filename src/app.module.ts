@@ -9,6 +9,7 @@ import { AuthModule } from "./modules/auth/auth.module"
 import { ArtifactsModule } from "./modules/artifacts/artifacts.module"
 import { ComputeModule } from "./modules/compute/compute.module"
 import { DatasetsModule } from "./modules/datasets/datasets.module"
+import { ExportsModule } from "./modules/exports/exports.module"
 import { JobsModule } from "./modules/jobs/jobs.module"
 import { OrganizationsModule } from "./modules/organizations/organizations.module"
 import { ProjectsModule } from "./modules/projects/projects.module"
@@ -34,7 +35,8 @@ import { UserModule } from "./modules/user/user.module"
     ComputeModule,
     ReportsModule,
     ActionPlansModule,
-    ApprovalsModule
+    ApprovalsModule,
+    ExportsModule
   ]
 })
 export class AppModule {}
