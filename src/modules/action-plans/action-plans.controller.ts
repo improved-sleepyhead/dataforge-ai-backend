@@ -13,11 +13,16 @@ import { CurrentUser } from "src/common/decorators/user.decorator"
 import type { CurrentUserPayload } from "src/common/types/current-user.type"
 
 import { ActionPlansService } from "./action-plans.service"
+import { ExecuteActionPlanDto } from "./dto/execute-action-plan.dto"
 import { PreviewActionPlanRequestDto } from "./dto/preview-action-plan.dto"
 
 /**
- * ActionPlan APIs (PRD §5.8). Preview is the only writer in TASK-020 scope;
- * approval/execute/cancel land in TASK-022/TASK-023.
+ * ActionPlan APIs (PRD §5.8).
+ *   - preview (TASK-020): immutable ActionPlan record + linked artifact;
+ *   - execute (TASK-022): signed APPLY_SELECTED_ACTIONS dispatch with
+ *     approval context when required.
+ *
+ * Approval-request endpoints live in ApprovalsModule.
  */
 @Controller()
 @UsePipes(new ValidationPipe({ forbidNonWhitelisted: true, whitelist: true }))
@@ -41,5 +46,15 @@ export class ActionPlansController {
     @CurrentUser() user: CurrentUserPayload
   ) {
     return this.actionPlansService.getById(actionPlanId, user)
+  }
+
+  @Post("action-plans/:actionPlanId/execute")
+  @Auth()
+  execute(
+    @Param("actionPlanId") actionPlanId: string,
+    @Body() dto: ExecuteActionPlanDto,
+    @CurrentUser() user: CurrentUserPayload
+  ) {
+    return this.actionPlansService.execute(actionPlanId, dto, user)
   }
 }

@@ -90,13 +90,49 @@ interface BridgePrismaClient {
     }): Promise<ArtifactRecordLike[]>
   }
   datasetVersion: {
-    findUnique(args: {
-      where: { id: string }
-    }): Promise<{ id: string; state: string } | null>
+    create(args: {
+      data: {
+        createdByJobId?: null | string
+        createdByUserId: string
+        datasetId: string
+        decisionPolicyVersion?: null | string
+        inputManifestHash?: null | string
+        outputManifestHash?: null | string
+        parentVersionId?: null | string
+        policyVersion?: null | string
+        sourceActionPlanId?: null | string
+        state: string
+        summary?: null | Record<string, unknown>
+        versionName: string
+      }
+    }): Promise<{ id: string; state: string; versionName: string }>
+    findFirst(args: {
+      orderBy?: Record<string, string>
+      where: { datasetId: string; versionName: { startsWith: string } }
+    }): Promise<{ id: string; versionName: string } | null>
+    findUnique(args: { where: { id: string } }): Promise<{
+      createdByUserId: string
+      datasetId: string
+      id: string
+      state: string
+    } | null>
     update(args: {
       data: Record<string, unknown>
       where: { id: string }
     }): Promise<{ id: string; state: string }>
+  }
+  actionPlanRecord: {
+    findUnique(args: { where: { id: string } }): Promise<{
+      configHash: string
+      id: string
+      sourceDatasetVersionId: string
+      status: string
+      targetVersionName: null | string
+    } | null>
+    update(args: {
+      data: Record<string, unknown>
+      where: { id: string }
+    }): Promise<{ id: string; status: string }>
   }
   jobEvent: {
     create(args: {
@@ -295,6 +331,69 @@ export class JobBridgeIngestService {
         }
       }
 
+      // PRD §3.7 acceptance: a successful APPLY_SELECTED_ACTIONS creates a
+      // CANDIDATE DatasetVersion linked to the ActionPlanRecord, but only
+      // when at least one PREPARED_DATASET artifact has been registered. The
+      // source DatasetVersion is never mutated. On FAILED, we propagate the
+      // failure to the linked ActionPlanRecord so the workflow does not stay
+      // in RUNNING.
+      if (
+        !wasTerminal &&
+        job.jobType === "APPLY_SELECTED_ACTIONS" &&
+        typeof job.actionPlanId === "string"
+      ) {
+        if (nextStatus === PlatformJobStatus.COMPLETED) {
+          const plan = await tx.actionPlanRecord.findUnique({
+            where: { id: job.actionPlanId }
+          })
+          if (plan && plan.status === "RUNNING") {
+            const jobArtifacts = await tx.artifact.findMany({
+              where: { platformJobId: job.id }
+            })
+            if (hasMinimumApplyArtifacts(jobArtifacts)) {
+              const sourceVersion = await tx.datasetVersion.findUnique({
+                where: { id: plan.sourceDatasetVersionId }
+              })
+              if (sourceVersion) {
+                const versionName = await this.allocateCandidateVersionName(
+                  tx,
+                  sourceVersion.datasetId,
+                  plan.targetVersionName
+                )
+                const candidate = await tx.datasetVersion.create({
+                  data: {
+                    createdByJobId: job.id,
+                    createdByUserId: job.requestedByUserId,
+                    datasetId: sourceVersion.datasetId,
+                    parentVersionId: sourceVersion.id,
+                    sourceActionPlanId: plan.id,
+                    state: "CANDIDATE",
+                    versionName
+                  }
+                })
+                await tx.actionPlanRecord.update({
+                  data: {
+                    status: "MATERIALIZED",
+                    targetDatasetVersionId: candidate.id
+                  },
+                  where: { id: plan.id }
+                })
+              }
+            }
+          }
+        } else if (nextStatus === PlatformJobStatus.FAILED) {
+          const plan = await tx.actionPlanRecord.findUnique({
+            where: { id: job.actionPlanId }
+          })
+          if (plan && plan.status === "RUNNING") {
+            await tx.actionPlanRecord.update({
+              data: { status: "FAILED" },
+              where: { id: plan.id }
+            })
+          }
+        }
+      }
+
       return {
         duplicateTerminal,
         event,
@@ -302,6 +401,26 @@ export class JobBridgeIngestService {
         registeredArtifactIds
       }
     })
+  }
+
+  private async allocateCandidateVersionName(
+    tx: BridgePrismaClient,
+    datasetId: string,
+    requestedName: null | string
+  ): Promise<string> {
+    const fallbackPrefix = `cand_${Date.now()}`
+    const baseName = (requestedName ?? "").trim() || fallbackPrefix
+    // Search by prefix to deduplicate concurrent applies with the same target
+    // name. We append _<counter> when the exact name already exists.
+    const last = await tx.datasetVersion.findFirst({
+      orderBy: { versionName: "desc" },
+      where: { datasetId, versionName: { startsWith: baseName } }
+    })
+    if (!last) return baseName
+    if (last.versionName === baseName) return `${baseName}_2`
+    const match = /_(\d+)$/.exec(last.versionName)
+    const next = match ? Number(match[1]) + 1 : 2
+    return `${baseName}_${next}`
   }
 
   private async registerArtifact(
@@ -461,4 +580,15 @@ function hasMinimumAnalyzeArtifacts(
     [...ANALYZE_REPORT_KINDS].some(kind => kinds.has(kind)) &&
     [...ANALYZE_MANIFEST_KINDS].some(kind => kinds.has(kind))
   )
+}
+
+const APPLY_PREPARED_KINDS: ReadonlySet<string> = new Set([
+  "PREPARED_DATASET",
+  "SYNTHETIC_DATASET"
+])
+
+function hasMinimumApplyArtifacts(
+  artifacts: readonly { kind: string }[]
+): boolean {
+  return artifacts.some(artifact => APPLY_PREPARED_KINDS.has(artifact.kind))
 }
