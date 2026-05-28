@@ -131,3 +131,24 @@ digests.
 If a future task introduces deployment manifests in this repository, that
 contradicts the polyrepo split documented in INFRA section 3 / 4 and must be
 re-evaluated with the architecture team before merging.
+
+## E2E Happy Path
+
+The backend e2e suite (`test/happy-path.e2e-spec.ts`) exercises the full PRD
+control-plane flow against a real PostgreSQL database. The Python ML service
+and object storage are mocked at their DI boundaries
+(`COMPUTE_HTTP_CLIENT`, `OBJECT_STORAGE_S3_CLIENT`); everything else — Prisma,
+RBAC, signed status bridge, state machines, audit — runs in real mode.
+
+Local run:
+
+```bash
+npm run test:e2e:up                                              # start throwaway PostgreSQL on 55432
+DATABASE_URL_E2E="postgresql://postgres:postgres@127.0.0.1:55432/dataforge_e2e?schema=public" \
+  npm run test:e2e
+npm run test:e2e:down                                            # remove the container
+```
+
+`test/global-setup.ts` runs `prisma migrate deploy` against `DATABASE_URL_E2E`
+(falling back to `DATABASE_URL`) before the suite starts, so the same flow
+works in CI when PostgreSQL is provisioned via the agent pod template.
